@@ -3,8 +3,6 @@ import csv
 import json
 import math
 import os
-import os
-import re
 import statistics
 import subprocess
 import tempfile
@@ -44,7 +42,7 @@ def run_one(path, solver, budget, temp):
 
 def main():
     a=argparse.ArgumentParser()
-    a.add_argument('--train',type=Path,default=Path('../ITHackathon-main/ITHackathon-main/train'))
+    a.add_argument('--train',type=Path,default=Path('tests/btc'))
     a.add_argument('--solver',type=Path,default=Path('build/solver.exe' if os.name=='nt' else 'build/solver'))
     a.add_argument('--limit',type=int,default=20)
     a.add_argument('--sample',action='store_true',help='spread selected inputs across the directory')
