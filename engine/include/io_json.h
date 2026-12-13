@@ -1,21 +1,8 @@
-// io_json.h — TV1: đọc input.json & ghi output.json.
 #pragma once
-
-#include <filesystem>
-#include <optional>
-#include <string>
-
 #include "types.h"
-
-namespace engine {
-
-// Đọc và kiểm tra input. Trả về std::nullopt nếu file sai định dạng.
-// Yêu cầu Fail-Fast: với input hợp lệ phải xong trong < 1ms.
-std::optional<ProblemSpec> read_input(const std::filesystem::path& path,
-                                      std::string& error);
-
-// Ghi kết quả ra file JSON.
-bool write_output(const std::filesystem::path& path, const Solution& solution,
-                  std::string& error);
-
-}  // namespace engine
+#include <string>
+namespace nest {
+Problem read_problem(const std::string& file);
+Solution read_solution(const Problem& p, const std::string& file);
+void write_solution(const Problem& p, const Solution& s, const std::string& file);
+}
