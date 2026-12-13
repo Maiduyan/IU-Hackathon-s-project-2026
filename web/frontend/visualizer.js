@@ -888,14 +888,74 @@ function setStatus(kind, text) {
   els.status.className = kind ? `status-pill ${kind}` : "status-pill";
 }
 
-function setCheckResult(status, logText, runtimeS = null) {
+function setCheckResult(status, logText, runtimeS = null, modeTag = "") {
   els.check.textContent = status || "–";
   els.check.className = status === "OK" ? "metric-value ok" : status === "WA" ? "metric-value wa" : "metric-value";
   els.log.textContent = logText || "–";
   if (runtimeS !== null && runtimeS !== undefined) {
-    els.runtime.textContent = `${Number(runtimeS).toFixed(2)} s`;
+    els.runtime.textContent = `${Number(runtimeS).toFixed(4).replace(/\.?0+$/, (m) => (m.startsWith(".") ? ".00" : ""))} s`;
+    if (Number(runtimeS) >= 0.01 || Number(runtimeS) === 0) {
+      els.runtime.textContent = `${Number(runtimeS).toFixed(2)} s`;
+    } else {
+      els.runtime.textContent = `${(Number(runtimeS) * 1000).toFixed(1)} ms`;
+    }
   }
-  setStatus(status === "OK" ? "ok" : status === "WA" ? "wa" : "", status || I18N[state.lang].ready);
+  const baseLabel = status || I18N[state.lang].ready;
+  const pillText = modeTag ? `${baseLabel} · ${modeTag}` : baseLabel;
+  setStatus(status === "OK" ? "ok" : status === "WA" ? "wa" : "", pillText);
+}
+
+function applyBackendResponse(data, fallbackInput, fallbackElapsedS) {
+  const rawIn = data.input ?? fallbackInput ?? {};
+  const rawOut = data.output ?? { placements: [] };
+  const normIn = normalizeInput(rawIn);
+  const normOut = normalizeOutput(rawOut, normIn);
+  const knownIds = new Set(normOut.placements.map((p) => p.id));
+  const errors = data.check_status === "OK"
+    ? []
+    : normalizeErrors(data.errors ?? [], data.check_log ?? "", knownIds);
+
+  state.rawInput = rawIn;
+  state.rawOutput = rawOut;
+  const elapsed = data.runtime_s ?? fallbackElapsedS;
+  const modeMap = { solver: "Solver", mock: "Mock", inspect: "Inspect" };
+  const modeTag = modeMap[data.mode] ?? "";
+
+  render(state.rawInput, state.rawOutput, errors);
+  setCheckResult(data.check_status, data.check_log, elapsed, modeTag);
+}
+
+async function inspectViaBackend(parsedIn, parsedOut, outputFileObj = null) {
+  const started = performance.now();
+  try {
+    let res;
+    if (outputFileObj) {
+      const body = new FormData();
+      const inputBlob = new File([JSON.stringify(parsedIn)], "input.json", { type: "application/json" });
+      body.append("input_file", inputBlob);
+      body.append("output_file", outputFileObj);
+      res = await fetch("/api/inspect", { method: "POST", body });
+    } else {
+      res = await fetch("/api/inspect-json", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ input: parsedIn, output: parsedOut }),
+      });
+    }
+    if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+    const data = await res.json();
+    applyBackendResponse(data, parsedIn, (performance.now() - started) / 1000);
+    return true;
+  } catch {
+    const normIn = normalizeInput(parsedIn);
+    const normOut = normalizeOutput(parsedOut, normIn);
+    const res = quickValidate(normIn, normOut);
+    state.rawInput = parsedIn;
+    state.rawOutput = parsedOut;
+    render(parsedIn, parsedOut, res.errors);
+    setCheckResult(res.status, res.log, (performance.now() - started) / 1000, "Local");
+    return false;
+  }
 }
 
 /* ── Load Preset / Parse Input ──────────────────────────────────────── */
@@ -1056,21 +1116,41 @@ els.outputFile.addEventListener("change", async () => {
   try {
     const parsedOut = JSON.parse(await f.text());
     const parsedIn = parseInputEditor() ?? state.rawInput ?? {};
-    state.rawOutput = parsedOut;
-    const normIn = normalizeInput(parsedIn);
-    const normOut = normalizeOutput(parsedOut, normIn);
-    const res = quickValidate(normIn, normOut);
-    render(parsedIn, parsedOut, res.errors);
-    setCheckResult(res.status, res.log, 0.01);
+    await inspectViaBackend(parsedIn, parsedOut, f);
   } catch (err) {
     setStatus("wa", "Lỗi đọc output.json");
     els.log.textContent = String(err);
+  } finally {
+    els.outputFile.value = "";
   }
 });
 
-els.btnDownloadOutput.addEventListener("click", () => {
-  const content = buildCleanOutputJson(state.normalizedOutput ?? { placements: [] }, 9, state.schemaMode);
-  const blob = new Blob([content], { type: "application/json;charset=utf-8" });
+els.btnDownloadOutput.addEventListener("click", async () => {
+  const rawOut = state.rawOutput ?? { placements: [] };
+  let blob = null;
+  try {
+    const res = await fetch("/api/export", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        input: state.rawInput ?? {},
+        output: rawOut,
+        precision: 9,
+        schema_mode: state.schemaMode,
+      }),
+    });
+    if (res.ok) {
+      blob = await res.blob();
+    }
+  } catch {
+    blob = null;
+  }
+
+  if (!blob) {
+    const content = buildCleanOutputJson(state.normalizedOutput ?? { placements: [] }, 9, state.schemaMode);
+    blob = new Blob([content], { type: "application/json;charset=utf-8" });
+  }
+
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -1088,14 +1168,10 @@ els.btnClear.addEventListener("click", () => {
   setCheckResult("–", "Đã xóa toàn bộ mảnh trên tấm vải.", 0.0);
 });
 
-els.btnSubmit.addEventListener("click", () => {
+els.btnSubmit.addEventListener("click", async () => {
   const parsedIn = parseInputEditor();
   if (!parsedIn) return;
-  const normIn = normalizeInput(parsedIn);
-  const normOut = normalizeOutput(state.rawOutput ?? { placements: [] }, normIn);
-  const res = quickValidate(normIn, normOut);
-  render(parsedIn, state.rawOutput ?? { placements: [] }, res.errors);
-  setCheckResult(res.status, res.log, 0.01);
+  await inspectViaBackend(parsedIn, state.rawOutput ?? { placements: [] });
 });
 
 els.btnViolations.addEventListener("click", () => {
@@ -1187,7 +1263,7 @@ window.addEventListener("mouseup", () => {
   els.stage.classList.remove("panning");
 });
 
-// Backend /api/run integration (ready for Phase 2 & 5)
+// Backend /api/run integration (Phase 2 Mock Fallback & Phase 5 Solver CLI)
 els.run.addEventListener("click", async () => {
   const parsedIn = parseInputEditor();
   if (!parsedIn) return;
@@ -1198,33 +1274,35 @@ els.run.addEventListener("click", async () => {
 
   try {
     const body = new FormData();
-    const file = els.file.files?.[0]
-      ?? new File([JSON.stringify(parsedIn)], "input.json", { type: "application/json" });
+    const activeName = `${els.presetSelect.value || "input"}_input.json`;
+    const file = new File([JSON.stringify(parsedIn)], activeName, { type: "application/json" });
     body.append("input_file", file);
 
     const res = await fetch("/api/run", { method: "POST", body });
     if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
 
     const data = await res.json();
-    const normIn = normalizeInput(data.input ?? parsedIn);
-    const normOut = normalizeOutput(data.output ?? {}, normIn);
-    const knownIds = new Set(normOut.placements.map((p) => p.id));
-    const errors = data.check_status === "OK"
-      ? []
-      : normalizeErrors(data.errors ?? [], data.check_log ?? "", knownIds);
-
-    state.rawInput = data.input ?? parsedIn;
-    state.rawOutput = data.output ?? { placements: [] };
-    const elapsed = data.runtime_s ?? (performance.now() - started) / 1000;
-    render(state.rawInput, state.rawOutput, errors);
-    setCheckResult(data.check_status, data.check_log, elapsed);
+    applyBackendResponse(data, parsedIn, (performance.now() - started) / 1000);
   } catch (err) {
-    setStatus("wa", "Backend chưa có solver (đang dùng chế độ Mock/Inspect)");
-    els.log.textContent = `${err}\n\nGợi ý: Giai đoạn 1 đang chạy độc lập với Mock JSON. Dùng nút "Nộp" hoặc "Nạp bố trí" để kiểm tra trực tiếp.`;
+    setStatus("wa", "Lỗi kết nối Backend");
+    els.log.textContent = `${err}\n\nGợi ý: Kiểm tra server FastAPI đang chạy, hoặc dùng nút "Nộp" / "Nạp bố trí" ở chế độ cục bộ.`;
   } finally {
     els.run.disabled = false;
   }
 });
+
+async function checkBackendHealth() {
+  try {
+    const res = await fetch("/api/health");
+    if (!res.ok) return;
+    const info = await res.json();
+    els.run.title = info.solver_available
+      ? `Solver sẵn sàng: ${info.solver_path}`
+      : `Chế độ Mock Fallback (chưa có ${info.solver_path})`;
+  } catch {
+    // Chạy tĩnh không có backend vẫn hoạt động bình thường
+  }
+}
 
 // Modals & Language
 els.btnRules.addEventListener("click", () => toggleModal("modal-rules", true));
@@ -1244,3 +1322,4 @@ els.langEn.addEventListener("click", () => applyLanguage("en"));
 populatePresets();
 els.presetSelect.value = "case_btc_ok";
 loadPreset("case_btc_ok");
+checkBackendHealth();
