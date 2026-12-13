@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>it-hackathon-2026 — Visualizer</title>
+  <style>
+    :root { color-scheme: light; }
+    body { margin: 0; font: 14px/1.5 system-ui, sans-serif; background: #f6f7f9; color: #1c1f23; }
+    header { padding: 16px 24px; background: #fff; border-bottom: 1px solid #e3e6ea; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+    h1 { font-size: 16px; margin: 0 12px 0 0; }
+    main { padding: 24px; }
+    #panel { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
+    .card { background: #fff; border: 1px solid #e3e6ea; border-radius: 8px; padding: 16px; }
+    #canvas-wrap { overflow: auto; max-width: 100%; }
+    svg { background: #fbfbfc; display: block; }
+    .piece { fill: #cfe3ff; stroke: #2f6fcc; stroke-width: 1; }
+    .piece.error { fill: #ffd8d6; stroke: #c62828; stroke-width: 2; }
+    dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; }
+    dt { color: #5b6470; }
+    dd { margin: 0; font-variant-numeric: tabular-nums; }
+    #log { white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: 12px; max-height: 240px; overflow: auto; }
+    .ok { color: #1b7f3b; font-weight: 600; }
+    .wa { color: #c62828; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>it-hackathon-2026</h1>
+    <input id="file" type="file" accept="application/json,.json">
+    <button id="run" type="button">Chạy</button>
+    <label><input id="stroke" type="checkbox" checked> viền mảnh</label>
+    <span id="status"></span>
+  </header>
+
+  <main id="panel">
+    <section class="card" id="canvas-wrap">
+      <svg id="canvas" viewBox="0 0 6000 1500" width="900" height="225" role="img" aria-label="Sơ đồ xếp hình"></svg>
+    </section>
+
+    <section class="card">
+      <dl>
+        <dt>Số mảnh (n)</dt><dd id="m-n">–</dd>
+        <dt>Diện tích dùng</dt><dd id="m-area">–</dd>
+        <dt>Hiệu suất</dt><dd id="m-util">–</dd>
+        <dt>Runtime</dt><dd id="m-runtime">–</dd>
+        <dt>Kết quả</dt><dd id="m-check">–</dd>
+      </dl>
+      <h2 style="font-size:13px;margin:16px 0 6px">Log checker</h2>
+      <div id="log">–</div>
+    </section>
+  </main>
+
+  <script type="module" src="/static/visualizer.js"></script>
+</body>
+</html>
