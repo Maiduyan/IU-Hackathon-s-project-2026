@@ -1,3 +1,6 @@
-shapely>=2.0
-numpy>=1.26
-tqdm>=4.66
+# Required packages per IT Hackathon 2026 Monorepo specification (TV3)
+# Note: tools/checker.py and tools/batch_runner.py also support pure Python 3.12
+# fallback so they work 100% offline even without third-party wheels installed.
+shapely>=2.0.0
+numpy>=1.26.0
+tqdm>=4.66.0
