@@ -1219,6 +1219,19 @@ def verify_files(
     return verify_solution(problem, output_data, raw_output_text=raw_text, **kwargs)
 
 
+def check(problem_raw: Dict[str, Any] | ProblemInput, output_data: Any, **kwargs: Any) -> int:
+    """Compatibility helper for TV1/TV2 mutation tests (tools/test_validator.py).
+
+    Returns n_effective if valid; raises ValueError with the primary violation if invalid.
+    """
+    problem = problem_raw if isinstance(problem_raw, ProblemInput) else parse_problem_input(problem_raw)
+    report = verify_solution(problem, output_data, **kwargs)
+    if not report.valid:
+        detail = report.violations[0].message if report.violations else report.status
+        raise ValueError(detail)
+    return report.n_effective
+
+
 def _build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="IT Hackathon 2026 Independent Local Checker (IEEE 754 double, 5 official rules)."

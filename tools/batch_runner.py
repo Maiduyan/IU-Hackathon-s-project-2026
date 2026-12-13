@@ -362,14 +362,22 @@ def run_batch(
     strict_precision: bool = False,
     enable_extensions: bool = False,
     show_progress: bool = True,
+    sample_evenly: bool = False,
+    csv_out: Optional[str | Path] = None,
 ) -> Dict[str, Any]:
     """Execute solver across all matching test cases in parallel and write CSV + triage artifacts."""
     ds_path = Path(dataset_dir)
     files = sorted(ds_path.glob(pattern))
+    if not files and pattern == "set_*.json":
+        files = sorted(ds_path.glob("*.json"))
     if not files:
         raise FileNotFoundError(f"No test files matching {pattern!r} found in {ds_path}")
-    if limit is not None and limit > 0:
-        files = files[:limit]
+    if limit is not None and limit > 0 and limit < len(files):
+        if sample_evenly and limit > 1:
+            step = (len(files) - 1) / (limit - 1)
+            files = [files[int(round(i * step))] for i in range(limit)]
+        else:
+            files = files[:limit]
 
     run_dir = Path(out_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -408,8 +416,10 @@ def run_batch(
     rows.sort(key=lambda r: str(r["test_id"]))
 
     # Write primary benchmark CSV
-    csv_path = run_dir / "benchmark.csv"
+    csv_path = Path(csv_out) if csv_out else (run_dir / "benchmark.csv")
     _write_csv(csv_path, rows)
+    if csv_out and csv_path.resolve() != (run_dir / "benchmark.csv").resolve():
+        _write_csv(run_dir / "benchmark.csv", rows)
 
     # Filter failed / n=0 cases for TV1 & TV2
     zero_or_failed = [r for r in rows if (not r["valid"]) or int(r["n_effective"]) == 0]
@@ -441,22 +451,62 @@ def run_batch(
     return summary
 
 
+def _default_solver_binary() -> str:
+    root = Path(__file__).resolve().parent.parent
+    candidates = [
+        root / "build" / ("solver.exe" if os.name == "nt" else "solver"),
+        root / "build" / "Release" / ("solver.exe" if os.name == "nt" else "solver"),
+    ]
+    for cand in candidates:
+        if cand.exists():
+            return str(cand)
+    return str(candidates[0])
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         description="IT Hackathon 2026 Multi-Process Batch Benchmark Runner (TV3)."
     )
-    parser.add_argument("--dataset-dir", required=True, help="Directory containing set_XXXXXX.json files")
+    parser.add_argument(
+        "--dataset-dir",
+        "--train",
+        dest="dataset_dir",
+        default="tests/btc",
+        help="Directory containing test JSON files (default: tests/btc)",
+    )
     parser.add_argument(
         "--solver-cmd",
-        required=True,
-        help="Solver CLI command, e.g. './build/solver' or './solver --input {input} --output {output}'",
+        default=None,
+        help="Full solver CLI command template, e.g. './build/solver --input {input} --output {output}'",
     )
-    parser.add_argument("--out-dir", required=True, help="Output directory for benchmark CSV and summary")
+    parser.add_argument(
+        "--solver",
+        default=None,
+        help="Path to compiled solver binary (compatibility flag from HUONG_DAN_TEST.md)",
+    )
+    parser.add_argument(
+        "--time-budget",
+        type=float,
+        default=None,
+        help="Optional --time-budget <sec> forwarded to C++ solver when using --solver/default binary",
+    )
+    parser.add_argument(
+        "--out-dir",
+        default=None,
+        help="Output directory for benchmark CSV, filtered cases, and summary.json",
+    )
+    parser.add_argument(
+        "--csv",
+        dest="csv_out",
+        default=None,
+        help="Optional direct CSV output path (compatibility flag from HUONG_DAN_TEST.md)",
+    )
     parser.add_argument("--label", default="solver", help="Human-readable label (e.g. 'Baseline BLF')")
-    parser.add_argument("--pattern", default="set_*.json", help="Glob pattern for test files")
+    parser.add_argument("--pattern", default="set_*.json", help="Glob pattern for test files (falls back to *.json)")
     parser.add_argument("--workers", type=int, default=0, help="Worker processes (0 = auto CPU count)")
     parser.add_argument("--timeout", type=float, default=DEFAULT_MAX_RUNTIME_SEC, help="Per-test timeout (s)")
     parser.add_argument("--limit", type=int, default=None, help="Optional max number of tests to run")
+    parser.add_argument("--sample", action="store_true", help="Sample evenly across dataset when --limit is set")
     parser.add_argument(
         "--low-util-threshold",
         type=float,
@@ -470,10 +520,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--quiet", action="store_true", help="Disable progress bar")
 
     args = parser.parse_args(argv)
+
+    solver_cmd = args.solver_cmd
+    if solver_cmd is None:
+        solver_bin = args.solver or _default_solver_binary()
+        solver_cmd = f'"{solver_bin}" --input {{input}} --output {{output}}'
+        if args.time_budget is not None:
+            solver_cmd += f" --time-budget {args.time_budget}"
+
+    out_dir = args.out_dir
+    if out_dir is None:
+        out_dir = str(Path(args.csv_out).parent / Path(args.csv_out).stem) if args.csv_out else "results/run"
+
     summary = run_batch(
         dataset_dir=args.dataset_dir,
-        solver_cmd=args.solver_cmd,
-        out_dir=args.out_dir,
+        solver_cmd=solver_cmd,
+        out_dir=out_dir,
         label=args.label,
         pattern=args.pattern,
         workers=args.workers,
@@ -485,6 +547,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         strict_precision=args.strict_precision,
         enable_extensions=args.enable_extensions,
         show_progress=not args.quiet,
+        sample_evenly=args.sample,
+        csv_out=args.csv_out,
     )
 
     print(json.dumps(summary, indent=2, ensure_ascii=False))
