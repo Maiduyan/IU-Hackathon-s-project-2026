@@ -1,0 +1,65 @@
+{
+  "sheet": {
+    "width": 6000.0,
+    "height": 1500.0,
+    "spacing": 1.0
+  },
+  "pieces": [
+    {
+      "id": "set1_l_panel",
+      "set_id": "set_1",
+      "shape": "polygon",
+      "can_rotate": true,
+      "can_mirror": false,
+      "polygon": [
+        [0.0, 0.0],
+        [420.0, 0.0],
+        [420.0, 140.0],
+        [160.0, 140.0],
+        [160.0, 380.0],
+        [0.0, 380.0]
+      ]
+    },
+    {
+      "id": "set1_u_notch",
+      "set_id": "set_1",
+      "shape": "polygon",
+      "can_rotate": true,
+      "can_mirror": true,
+      "polygon": [
+        [0.0, 0.0],
+        [360.0, 0.0],
+        [360.0, 300.0],
+        [250.0, 300.0],
+        [250.0, 130.0],
+        [110.0, 130.0],
+        [110.0, 300.0],
+        [0.0, 300.0]
+      ]
+    },
+    {
+      "id": "set2_circle_pocket",
+      "set_id": "set_2",
+      "shape": "circle",
+      "can_rotate": true,
+      "can_mirror": false,
+      "center": [0.0, 0.0],
+      "radius": 110.0
+    },
+    {
+      "id": "set2_collar_arc",
+      "set_id": "set_2",
+      "shape": "polygon",
+      "can_rotate": true,
+      "can_mirror": true,
+      "polygon": [
+        [0.0, 40.0],
+        [150.0, 0.0],
+        [300.0, 40.0],
+        [280.0, 150.0],
+        [150.0, 95.0],
+        [20.0, 150.0]
+      ]
+    }
+  ]
+}
