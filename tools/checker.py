@@ -1,135 +1,133 @@
-"""checker.py — TV3: Local Checker chuẩn 100% quy tắc đề thi.
-
-So khớp tuyệt đối theo IEEE 754 double, kiểm tra:
-  1. Mọi mảnh trong input đều có mặt trong output, đúng số lượng.
-  2. Không mảnh nào vượt biên tấm (sheet).
-  3. Khoảng cách giữa hai mảnh >= spacing.
-  4. Diện tích mảnh không đổi (sai số <= 1e-9).
-
-Cách dùng:
-    python tools/checker.py --input input.json --output output.json
-Mã trả về: 0 = PASS, 1 = WA (sai), 2 = lỗi định dạng.
-"""
-
-from __future__ import annotations
-
-import argparse
+"""Independent output checker for the public input/output contract."""
 import json
+import math
 import sys
-from pathlib import Path
-
-try:
-    from shapely.geometry import Polygon
-    from shapely.validation import explain_validity
-except ImportError:  # pragma: no cover - hướng dẫn cài đặt
-    sys.exit("Thiếu shapely. Chạy: pip install -r tools/requirements.txt")
+from collections import Counter
 
 
-class CheckResult:
-    def __init__(self) -> None:
-        self.errors: list[str] = []
-        self.passed: int = 0
+def cross(a, b, c):
+    return (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])
 
-    @property
-    def ok(self) -> bool:
-        return not self.errors
 
-    def fail(self, message: str) -> None:
-        self.errors.append(message)
+def point_segment_sq(p, a, b):
+    dx, dy = b[0]-a[0], b[1]-a[1]
+    den = dx*dx+dy*dy
+    t = max(0, min(1, ((p[0]-a[0])*dx+(p[1]-a[1])*dy)/den)) if den else 0
+    return (p[0]-a[0]-t*dx)**2+(p[1]-a[1]-t*dy)**2
 
-    def check(self, condition: bool, message: str) -> None:
-        if condition:
-            self.passed += 1
+
+def on_segment(p, a, b):
+    return abs(cross(a,b,p)) < 1e-8 and min(a[0],b[0])-1e-8 <= p[0] <= max(a[0],b[0])+1e-8 and min(a[1],b[1])-1e-8 <= p[1] <= max(a[1],b[1])+1e-8
+
+
+def inside(p, poly):
+    hit = False
+    for a,b in zip(poly, poly[1:]+poly[:1]):
+        if on_segment(p,a,b):
+            return True
+        if (a[1] > p[1]) != (b[1] > p[1]) and p[0] < a[0]+(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1]):
+            hit = not hit
+    return hit
+
+
+def segments_intersect(a,b,c,d):
+    x,y,z,w = cross(a,b,c),cross(a,b,d),cross(c,d,a),cross(c,d,b)
+    return ((x>0) != (y>0) and (z>0) != (w>0) and x*y < 0 and z*w < 0) or any((on_segment(p,u,v) for p,u,v in ((c,a,b),(d,a,b),(a,c,d),(b,c,d))))
+
+
+def close(a,b):
+    gap = 1.0-1e-7
+    A,B = a['box'],b['box']
+    dx = max(0, A[0]-B[2], B[0]-A[2])
+    dy = max(0, A[1]-B[3], B[1]-A[3])
+    if dx >= gap or dy >= gap:
+        return False
+    if a['circle'] and b['circle']:
+        return math.dist(a['center'],b['center']) < a['radius']+b['radius']+gap
+    if a['circle'] or b['circle']:
+        c,p = (a,b) if a['circle'] else (b,a)
+        return inside(c['center'],p['vertices']) or any(point_segment_sq(c['center'],u,v) < (c['radius']+gap)**2 for u,v in zip(p['vertices'],p['vertices'][1:]+p['vertices'][:1]))
+    P,Q = a['vertices'],b['vertices']
+    if inside(P[0],Q) or inside(Q[0],P):
+        return True
+    for u,v in zip(P,P[1:]+P[:1]):
+        for w,x in zip(Q,Q[1:]+Q[:1]):
+            if max(0,min(u[0],v[0])-max(w[0],x[0]),min(w[0],x[0])-max(u[0],v[0])) >= gap:
+                continue
+            if max(0,min(u[1],v[1])-max(w[1],x[1]),min(w[1],x[1])-max(u[1],v[1])) >= gap:
+                continue
+            if segments_intersect(u,v,w,x) or min(point_segment_sq(u,w,x),point_segment_sq(v,w,x),point_segment_sq(w,u,v),point_segment_sq(x,u,v)) < gap*gap:
+                return True
+    return False
+
+
+def rigid(source,target):
+    if len(source) != len(target):
+        raise ValueError('vertex count')
+    px = sum(x for x,y in source)/len(source)
+    py = sum(y for x,y in source)/len(source)
+    qx = sum(x for x,y in target)/len(target)
+    qy = sum(y for x,y in target)/len(target)
+    re = sum((x-px)*(u-qx)+(y-py)*(v-qy) for (x,y),(u,v) in zip(source,target))
+    im = sum((x-px)*(v-qy)-(y-py)*(u-qx) for (x,y),(u,v) in zip(source,target))
+    angle = math.atan2(im,re)
+    c,s = math.cos(angle),math.sin(angle)
+    tx,ty = qx-c*px+s*py,qy-s*px-c*py
+    fitted = [[c*x-s*y+tx,s*x+c*y+ty] for x,y in source]
+    if max(math.dist(u,v) for u,v in zip(fitted,target)) > 1e-6:
+        raise ValueError('non-rigid placement')
+    return fitted
+
+
+def check(problem, solution):
+    if set(solution) != {'placements'} or not isinstance(solution['placements'],list):
+        raise ValueError('output keys')
+    pieces = {p['id']:p for p in problem['pieces']}
+    counts = Counter()
+    shapes = []
+    ids = set()
+    for v in solution['placements']:
+        sid,pid = v['set_id'],v['piece_id']
+        if not isinstance(sid,int) or sid < 1 or pid not in pieces:
+            raise ValueError('invalid ids')
+        ids.add(sid)
+        counts[sid,pid] += 1
+        t = pieces[pid]
+        if 'radius' in t:
+            if set(v) != {'set_id','piece_id','center'}:
+                raise ValueError('circle fields')
+            x,y = v['center'];r = t['radius']
+            shape = {'circle':True,'center':(x,y),'radius':r,'box':(x-r,y-r,x+r,y+r)}
         else:
-            self.fail(message)
+            if set(v) != {'set_id','piece_id','vertices'}:
+                raise ValueError('polygon fields')
+            poly = rigid(t['vertices'],v['vertices'])
+            xs,ys = zip(*poly)
+            shape = {'circle':False,'vertices':poly,'box':(min(xs),min(ys),max(xs),max(ys))}
+        x0,y0,x1,y1 = shape['box']
+        if x0 < -1e-7 or y0 < -1e-7 or x1 > problem['L']+1e-7 or y1 > problem['W']+1e-7:
+            raise ValueError('fabric bounds')
+        shapes.append(shape)
+    if ids != set(range(1,len(ids)+1)):
+        raise ValueError('non-consecutive set ids')
+    for sid in ids:
+        for pid,t in pieces.items():
+            if counts[sid,pid] != t['quantity']:
+                raise ValueError('incomplete set')
+    cell = 100
+    grid = {}
+    for i,a in enumerate(shapes):
+        x0,y0,x1,y1 = a['box']
+        cells = [(x,y) for x in range(math.floor((x0-1)/cell),math.floor((x1+1)/cell)+1) for y in range(math.floor((y0-1)/cell),math.floor((y1+1)/cell)+1)]
+        for j in set(k for c in cells for k in grid.get(c,())):
+            if close(a,shapes[j]):
+                raise ValueError(f'clearance at {j},{i}')
+        for c in cells:
+            grid.setdefault(c,[]).append(i)
+    return len(ids)
 
 
-def load(path: Path) -> dict:
-    with path.open(encoding="utf-8") as fh:
-        return json.load(fh)
-
-
-def to_polygon(points: list[list[float]]) -> Polygon:
-    return Polygon([(float(x), float(y)) for x, y in points])
-
-
-def validate(input_doc: dict, output_doc: dict, tolerance: float = 1e-9) -> CheckResult:
-    result = CheckResult()
-
-    sheet = input_doc["sheet"]
-    width = float(sheet["width"])
-    height = float(sheet["height"])
-    spacing = float(sheet.get("spacing", 0.0))
-
-    expected = {piece.get("id", str(i)) for i, piece in enumerate(input_doc["pieces"])}
-    baseline = {
-        piece.get("id", str(i)): to_polygon(piece["polygon"])
-        for i, piece in enumerate(input_doc["pieces"])
-    }
-
-    placements = output_doc.get("placements", [])
-    result.check(len(placements) == len(expected), "số lượng placement != số mảnh input")
-
-    seen: set[str] = set()
-    placed: list[tuple[str, Polygon]] = []
-
-    for item in placements:
-        pid = item.get("id", "")
-        result.check(pid in expected, f"id lạ trong output: {pid!r}")
-        result.check(pid not in seen, f"id bị đặt trùng: {pid!r}")
-        seen.add(pid)
-
-        poly = to_polygon(item["polygon"])
-        result.check(poly.is_valid, f"{pid}: đa giác không hợp lệ ({explain_validity(poly)})")
-
-        minx, miny, maxx, maxy = poly.bounds
-        result.check(
-            minx >= -tolerance and miny >= -tolerance
-            and maxx <= width + tolerance and maxy <= height + tolerance,
-            f"{pid}: vượt biên tấm",
-        )
-
-        if pid in baseline:
-            delta = abs(poly.area - baseline[pid].area)
-            result.check(delta <= tolerance, f"{pid}: diện tích lệch {delta:.3e}")
-
-        if spacing > 0.0:
-            for other_id, other in placed:
-                gap = poly.distance(other)
-                result.check(gap + tolerance >= spacing, f"{pid} & {other_id}: khoảng cách {gap:.6f} < {spacing}")
-
-        placed.append((pid, poly))
-
-    for pid in expected - seen:
-        result.fail(f"thiếu mảnh trong output: {pid!r}")
-
-    return result
-
-
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Local checker cho đề xếp hình")
-    parser.add_argument("--input", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--tolerance", type=float, default=1e-9)
-    args = parser.parse_args(argv)
-
-    try:
-        input_doc = load(args.input)
-        output_doc = load(args.output)
-    except (OSError, json.JSONDecodeError) as exc:
-        print(f"LỖI ĐỊNH DẠNG: {exc}", file=sys.stderr)
-        return 2
-
-    result = validate(input_doc, output_doc, args.tolerance)
-    if result.ok:
-        print(f"PASS — {result.passed} kiểm tra")
-        return 0
-
-    print("WA:")
-    for err in result.errors:
-        print(f"  - {err}")
-    return 1
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
+if __name__ == '__main__':
+    with open(sys.argv[1],encoding='utf-8') as f: problem=json.load(f)
+    with open(sys.argv[2],encoding='utf-8') as f: solution=json.load(f)
+    print(f'valid n={check(problem,solution)}')
