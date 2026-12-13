@@ -31,3 +31,6 @@ The current constructive search uses exact clearance tests and several order and
 axis strategies. It also tries a bounded cylindrical cluster search. It does
 **not** yet implement continuous contact search or simulated annealing proposed in
 the project report. See `docs/02_solver_spec.md` for algorithm details.
+
+Hướng dẫn chạy `main`, định dạng JSON và các lệnh kiểm thử nằm trong
+[`docs/HUONG_DAN_TEST.md`](docs/HUONG_DAN_TEST.md).
