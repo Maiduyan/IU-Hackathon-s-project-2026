@@ -43,7 +43,7 @@ Một lần chạy trên máy này in ra `n=4 n_ub=7 WA=700.000 util=0.533333 ms
 Chạy một đề train của ban tổ chức bằng đường dẫn tương đối từ repo.
 
 ```powershell
-.\build\solver.exe --input ..\ITHackathon-main\ITHackathon-main\train\set_000000.json --output build\train_000000.json --time-budget 10
+.\build\solver.exe --input tests\btc\set_000000.json --output build\train_000000.json --time-budget 10
 ```
 
 Nếu dùng bản build Visual Studio, thay `.\build\solver.exe` bằng `.\build\Release\solver.exe` trong các lệnh tương ứng.
@@ -73,7 +73,7 @@ Input có kích thước vải `L`, `W` theo mm và mảng `pieces`. Mỗi phầ
 }
 ```
 
-Test nhỏ trong repo nằm tại `tests/synthetic/`. Tập train 1.000 file của ban tổ chức nằm tại `..\ITHackathon-main\ITHackathon-main\train\` trên máy này. Có thể thay đường dẫn `--input` bằng đường dẫn tuyệt đối đến một file JSON khác.
+Test nhỏ trong repo nằm tại `tests/synthetic/`. Tập train 1.000 file của ban tổ chức đã được thêm vào `tests/btc/`. Có thể thay đường dẫn `--input` bằng đường dẫn tuyệt đối đến một file JSON khác.
 
 ## 4. Định dạng output và cách đọc thống kê
 
@@ -152,3 +152,5 @@ Kết quả đã kiểm chứng là `9 mutation cases passed in both validators`
 ## 8. Giới hạn của kết quả test
 
 Checker C++ và Python nằm trong repo. Chưa có checker chính thức của ban tổ chức trong thư mục này. Một lượt smoke test trước đây trên 1.000 file với ngân sách 1 giây/file cho 1.000 output hợp lệ, còn mẫu 12 file với ngân sách 40 giây đạt trung vị 14,5 bộ. Các số đó phản ánh cấu hình test tương ứng. Chương trình vẫn chưa đạt mục tiêu mật độ trong báo cáo thiết kế của nhóm.
+
+Kết quả mới nhất trên toàn bộ input BTC và một output JSON mẫu được ghi tại [`BTC_TEST_RESULTS.md`](BTC_TEST_RESULTS.md).
