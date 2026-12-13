@@ -27,6 +27,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 try:
+    from web.backend.dxf_exporter import build_dxf
     from web.backend.schema_adapter import (
         compute_piece_area,
         format_clean_output,
@@ -35,6 +36,7 @@ try:
         parse_error_log,
     )
 except ImportError:  # pragma: no cover - khi chạy trực tiếp từ web/backend/
+    from dxf_exporter import build_dxf  # type: ignore
     from schema_adapter import (  # type: ignore
         compute_piece_area,
         format_clean_output,
@@ -727,6 +729,26 @@ async def export_clean_output(payload_body: dict[str, Any] = Body(...)) -> Respo
         content=clean_text,
         media_type="application/json; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="output.json"'},
+    )
+
+
+@app.post("/api/export-dxf")
+async def export_cad_dxf(payload_body: dict[str, Any] = Body(...)) -> Response:
+    """Xuất bản vẽ CAD (.dxf) từ danh sách placements & vùng vải lỗi (mm, gốc dưới-trái)."""
+    raw_input = payload_body.get("input")
+    raw_output = payload_body.get("output")
+    if not isinstance(raw_output, dict):
+        raise HTTPException(400, "Payload phải chứa object 'output'.")
+
+    norm_in = normalize_input(raw_input if isinstance(raw_input, dict) else {})
+    norm_out = normalize_output(raw_output, norm_in)
+    defects = payload_body.get("defects")
+    dxf_text = build_dxf(norm_in, norm_out, defects=defects if isinstance(defects, list) else None)
+
+    return Response(
+        content=dxf_text,
+        media_type="application/dxf; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="nesting_layout.dxf"'},
     )
 
 

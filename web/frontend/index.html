@@ -47,7 +47,7 @@
           <button id="btn-add-set" class="btn btn-primary" type="button" data-i18n="addFullSet">＋ Thêm cả bộ</button>
         </div>
 
-        <div style="display:flex;flex-direction:column;flex:1;min-height:0;">
+        <div style="display:flex;flex-direction:column;flex:1;min-height:160px;">
           <label class="field-label" for="input-json" data-i18n="inputEditorLabel">Nội dung JSON đầu vào</label>
           <textarea
             id="input-json"
@@ -56,6 +56,33 @@
             aria-label="Nội dung JSON đầu vào"
           ></textarea>
         </div>
+
+        <details class="ext-section" open>
+          <summary class="ext-summary">
+            <span data-i18n="defectSectionTitle">Vùng vải lỗi (Defect Zones)</span>
+            <span id="defect-count" class="badge">0</span>
+          </summary>
+          <div class="ext-body">
+            <div class="row-actions">
+              <button id="btn-draw-defect-side" class="btn btn-xs" type="button" data-i18n="drawDefectBtn">＋ Vẽ vùng lỗi</button>
+              <button id="btn-clear-defects" class="btn btn-xs btn-danger-soft" type="button" data-i18n="clearDefectsBtn" disabled>Xóa vùng lỗi</button>
+            </div>
+            <div id="defect-list" class="constraint-list">
+              <span class="empty-note" data-i18n="noDefects">Chưa có vùng vải lỗi</span>
+            </div>
+          </div>
+        </details>
+
+        <details class="ext-section">
+          <summary class="ext-summary">
+            <span data-i18n="grainSectionTitle">Giới hạn góc xoay canh sợi</span>
+          </summary>
+          <div class="ext-body">
+            <div id="grainline-list" class="constraint-list">
+              <span class="empty-note" data-i18n="emptyPieces">Chưa có mảnh</span>
+            </div>
+          </div>
+        </details>
       </div>
     </aside>
 
@@ -116,7 +143,30 @@
             <span data-i18n="gridLabel">Lưới &amp; Nhãn</span>
           </label>
         </div>
-        <span class="hint-text" data-i18n="canvasHint">Lăn chuột để thu phóng · Kéo nền để dịch · Bấm lỗi để phóng tới mảnh</span>
+        <span class="hint-text" data-i18n="canvasHint">Lăn chuột thu phóng · Kéo nền để dịch · Kéo mảnh để di chuyển</span>
+      </div>
+
+      <div id="hitl-bar" class="hitl-bar" aria-label="Chỉnh sửa trực tiếp Human-in-the-loop">
+        <div class="toolbar-group">
+          <span class="hitl-badge" data-i18n="hitlMode">Chỉnh tay</span>
+          <span id="hitl-selected" class="hitl-selected" data-i18n="hitlNone">Chưa chọn mảnh</span>
+        </div>
+
+        <div class="toolbar-group" role="group" aria-label="Xoay và lật mảnh">
+          <button id="btn-rot-m90" class="btn btn-xs" type="button" data-rot="-90" title="Xoay −90°" disabled>↺ −90°</button>
+          <button id="btn-rot-m15" class="btn btn-xs" type="button" data-rot="-15" title="Xoay −15°" disabled>−15°</button>
+          <button id="btn-rot-m1" class="btn btn-xs" type="button" data-rot="-1" title="Xoay −1° (Q)" disabled>−1°</button>
+          <button id="btn-rot-p1" class="btn btn-xs" type="button" data-rot="1" title="Xoay +1° (E)" disabled>+1°</button>
+          <button id="btn-rot-p15" class="btn btn-xs" type="button" data-rot="15" title="Xoay +15°" disabled>+15°</button>
+          <button id="btn-rot-p90" class="btn btn-xs" type="button" data-rot="90" title="Xoay +90° (R)" disabled>↻ +90°</button>
+          <button id="btn-mirror" class="btn btn-xs" type="button" title="Lật ngang mảnh" data-i18n="mirrorBtn" disabled>⇄ Lật</button>
+        </div>
+
+        <div class="toolbar-group" role="group" aria-label="Lịch sử chỉnh sửa">
+          <button id="btn-draw-defect" class="btn btn-xs" type="button" title="Kéo trên khung vải để vẽ vùng vải lỗi" data-i18n="drawDefectBtn">＋ Vẽ vùng lỗi</button>
+          <button id="btn-undo" class="btn btn-xs" type="button" title="Hoàn tác (Ctrl+Z)" data-i18n="undoBtn" disabled>↶ Hoàn tác</button>
+          <button id="btn-reset-layout" class="btn btn-xs" type="button" title="Khôi phục bố trí ban đầu" data-i18n="resetLayoutBtn" disabled>⟲ Khôi phục</button>
+        </div>
       </div>
 
       <div id="viewport-stage" class="viewport-stage">
@@ -176,13 +226,58 @@
         </div>
         <div id="log" class="checker-log">–</div>
 
+        <details class="ext-section" open>
+          <summary class="ext-summary">
+            <span data-i18n="esgTitle">Quy đổi ROI &amp; ESG (CO₂)</span>
+          </summary>
+          <div class="ext-body">
+            <div class="esg-inputs">
+              <label class="esg-field">
+                <span data-i18n="esgPriceLabel">Giá vải (₫/m²)</span>
+                <input id="esg-price" class="text-input esg-num" type="number" min="0" step="5000" value="120000">
+              </label>
+              <label class="esg-field">
+                <span data-i18n="esgBaselineLabel">Thủ công (%)</span>
+                <input id="esg-baseline" class="text-input esg-num" type="number" min="1" max="99" step="1" value="65">
+              </label>
+              <label class="esg-field">
+                <span data-i18n="esgCo2Label">CO₂ (kg/m²)</span>
+                <input id="esg-co2-factor" class="text-input esg-num" type="number" min="0" step="0.5" value="4.5">
+              </label>
+              <label class="esg-field">
+                <span data-i18n="esgSheetsLabel">Tấm / tháng</span>
+                <input id="esg-sheets" class="text-input esg-num" type="number" min="1" step="50" value="500">
+              </label>
+            </div>
+            <div class="esg-grid">
+              <div class="esg-card">
+                <span class="metric-label" data-i18n="esgGainLabel">Cải thiện hiệu suất</span>
+                <span id="esg-gain" class="esg-val">–</span>
+              </div>
+              <div class="esg-card">
+                <span class="metric-label" data-i18n="esgSavedAreaLabel">Vải tiết kiệm / tháng</span>
+                <span id="esg-saved-area" class="esg-val">–</span>
+              </div>
+              <div class="esg-card accent">
+                <span class="metric-label" data-i18n="esgRoiLabel">Tiết kiệm chi phí (ROI)</span>
+                <span id="esg-roi" class="esg-val ok">–</span>
+              </div>
+              <div class="esg-card accent">
+                <span class="metric-label" data-i18n="esgCo2SavedLabel">Giảm phát thải CO₂</span>
+                <span id="esg-co2-saved" class="esg-val ok">–</span>
+              </div>
+            </div>
+          </div>
+        </details>
+
         <div class="section-heading">
           <span data-i18n="outputTitle">JSON đầu ra</span>
         </div>
         <div class="row-actions">
           <input id="output-file" type="file" accept="application/json,.json" hidden>
           <button id="btn-import-output" class="btn" type="button" data-i18n="importOutput">Nạp bố trí</button>
-          <button id="btn-download-output" class="btn" type="button" data-i18n="downloadOutput">Tải tệp</button>
+          <button id="btn-download-output" class="btn" type="button" data-i18n="downloadOutput">Tải JSON</button>
+          <button id="btn-export-dxf" class="btn btn-primary" type="button" data-i18n="exportDxf">Xuất CAD (.dxf)</button>
         </div>
         <pre id="output-json" class="code-preview">{ "placements": [] }</pre>
       </div>
@@ -225,6 +320,7 @@
           <li data-i18n="ctrl3"><strong>Soi viền phình Δ = 0.505 mm:</strong> Bật công tắc <em>Viền phình</em> rồi phóng to vào khe giữa 2 mảnh; nếu 2 viền nét đứt đè nhau nghĩa là khe hở &lt; 1.01 mm.</li>
           <li data-i18n="ctrl4"><strong>Soi lỗi nhanh:</strong> Bấm vào bất kỳ mục nào trong <em>Danh sách vi phạm</em> ở cột phải để tự động phóng to và căn giữa đúng cặp mảnh lỗi.</li>
           <li data-i18n="ctrl5"><strong>Nạp cặp file bất kỳ:</strong> Dùng <em>Mở tệp JSON</em> (đầu vào) và <em>Nạp bố trí</em> (đầu ra) để kiểm tra ngay không cần backend.</li>
+          <li data-i18n="ctrl6"><strong>Human-in-the-loop (Chỉnh tay mảnh):</strong> Bấm và kéo trực tiếp mảnh trên khung vải để di chuyển (giữ <code>Shift</code> để bắt lưới 5 mm); kéo tay cầm tròn màu xanh phía trên mảnh hoặc dùng nút <code>±1° / ±15° / ±90°</code> để xoay; dùng phím mũi tên để nhích 1 mm, <code>Q / E / R</code> để xoay và <code>Ctrl+Z</code> để hoàn tác.</li>
         </ul>
       </div>
       <div class="modal-footer">
