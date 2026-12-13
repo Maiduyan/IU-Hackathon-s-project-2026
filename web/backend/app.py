@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 
 ROOT = Path(__file__).resolve().parents[2]
 FRONTEND = ROOT / "web" / "frontend"
-SOLVER = Path(os.environ.get("SOLVER_BIN", ROOT / "build" / "solver"))
+SOLVER = Path(os.environ.get("SOLVER_BIN", ROOT / "build" / ("solver.exe" if os.name == "nt" else "solver")))
 CHECKER = ROOT / "tools" / "checker.py"
 RUN_TIMEOUT = 110  # giây, khớp cắt cứng của thể lệ
 
@@ -53,7 +53,7 @@ async def run(input_file: UploadFile) -> JSONResponse:
             raise HTTPException(500, proc.stderr.strip() or "solver lỗi")
 
         check = subprocess.run(
-            [sys.executable, str(CHECKER), "--input", str(input_path), "--output", str(output_path)],
+            [sys.executable, str(CHECKER), str(input_path), str(output_path)],
             capture_output=True,
             text=True,
         )
