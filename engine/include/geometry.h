@@ -1,40 +1,13 @@
-// geometry.h — TV1: hợp đồng hàm hình học dùng chung cho cả nhóm.
 #pragma once
-
-#include <vector>
-
 #include "types.h"
-
-namespace engine {
-
-// Diện tích đa giác (có dấu, dùng shoelace).
-double signed_area(const std::vector<Point>& polygon);
-
-// Chuẩn hoá hướng đa giác về counter-clockwise.
-void make_ccw(std::vector<Point>& polygon);
-
-// Dịch đa giác.
-std::vector<Point> translate(const std::vector<Point>& polygon, double dx,
-                             double dy);
-
-// Quay quanh gốc toạ độ (độ).
-std::vector<Point> rotate(const std::vector<Point>& polygon, double degrees);
-
-// Lật đa giác qua trục tung.
-std::vector<Point> mirror_x(const std::vector<Point>& polygon);
-
-// Offset phình ra `delta` mm (dùng Clipper2, +0.5mm theo thể lệ).
-std::vector<Point> offset_outward(const std::vector<Point>& polygon,
-                                  double delta);
-
-// Bounding box.
-struct Bounds {
-    double min_x = 0.0;
-    double min_y = 0.0;
-    double max_x = 0.0;
-    double max_y = 0.0;
-};
-
-Bounds bounds(const std::vector<Point>& polygon);
-
-}  // namespace engine
+namespace nest {
+constexpr double GAP = 1.06;
+double polygon_area(const std::vector<Vec2>& p);
+AABB bounds(const std::vector<Vec2>& p);
+bool aabb_near(const AABB& a, const AABB& b, double gap);
+double shape_distance(const Placement& a, const Placement& b);
+bool shapes_too_close(const Placement& a, const Placement& b, double gap);
+Placement place(const PieceType& piece, int type, int set_id, double theta, double x0, double y0);
+bool fit_rigid(const std::vector<Vec2>& source, const std::vector<Vec2>& target,
+               double& theta, Vec2& shift, double& residual);
+}

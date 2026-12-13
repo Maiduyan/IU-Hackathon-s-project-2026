@@ -1,5 +1,8 @@
 # Build output
 build/
+*.exe
+*.tmp
+output.json
 out/
 cmake-build-*/
 

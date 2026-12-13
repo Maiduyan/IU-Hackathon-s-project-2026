@@ -1,42 +1,32 @@
-// types.h — Cấu trúc dữ liệu chung dùng cho cả TV1 và TV2.
 #pragma once
-
+#include <chrono>
 #include <string>
 #include <vector>
 
-namespace engine {
-
-struct Point {
-    double x = 0.0;
-    double y = 0.0;
+namespace nest {
+struct Vec2 { double x=0, y=0; };
+struct AABB { double x0=0, y0=0, x1=0, y1=0; };
+struct PieceType {
+  std::string id;
+  int quantity=1;
+  bool circle=false;
+  double radius=0;
+  std::vector<Vec2> vertices;
+  double area=0;
 };
-
-// Một mảnh cần xếp: đa giác đỉnh (theo thứ tự) + định danh.
-struct PieceSpec {
-    std::string id;
-    std::vector<Point> polygon;
-    bool can_rotate = true;
-    bool can_mirror = false;
+struct Problem {
+  double L=0, W=0, area_set=0;
+  int n_ub=0;
+  std::vector<PieceType> types;
 };
-
-// Tham số bài toán đọc từ input.json.
-struct ProblemSpec {
-    double sheet_width = 0.0;
-    double sheet_height = 0.0;
-    double spacing = 0.0;   // khoảng cách tối thiểu giữa hai mảnh (mm)
-    std::vector<PieceSpec> pieces;
-};
-
-// Kết quả đặt một mảnh trong output.json.
 struct Placement {
-    std::string id;
-    std::vector<Point> polygon;  // đa giác đã biến đổi
-    bool mirrored = false;
-    double rotation_deg = 0.0;
+  int set_id=0, type=0;
+  bool circle=false;
+  Vec2 center;
+  std::vector<Vec2> vertices;
+  AABB box;
 };
-
-struct Solution {
-    std::vector<Placement> placements;
-};
-
-}  // namespace engine
+struct Solution { std::vector<Placement> placements; int sets=0; };
+struct Validation { bool ok=false; std::string message; int sets=0; };
+using Clock = std::chrono::steady_clock;
+}
