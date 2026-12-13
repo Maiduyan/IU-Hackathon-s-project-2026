@@ -1,0 +1,35 @@
+{
+  "label": "Meta-Block (Mock)",
+  "total_tests": 50,
+  "valid_count": 28,
+  "valid_rate_pct": 56.0,
+  "nonzero_n_count": 28,
+  "valid_empty_n0_count": 0,
+  "invalid_penalized_n0_count": 22,
+  "total_n": 322,
+  "mean_n": 6.44,
+  "mean_n_max": 21.82,
+  "total_wa_mm2": 332768013.6172,
+  "mean_wa_mm2": 6655360.2723,
+  "mean_utilization_pct": 26.05,
+  "median_utilization_pct": 41.05,
+  "p10_utilization_pct": 0.0,
+  "total_runtime_sec": 5.8361,
+  "mean_runtime_sec": 0.1167,
+  "p95_runtime_sec": 0.1319,
+  "max_runtime_sec": 0.14,
+  "status_breakdown": {
+    "VALID": 28,
+    "INVALID_SET": 22
+  },
+  "error_code_breakdown": {
+    "VERTEX_COUNT_MISMATCH": 22
+  },
+  "dataset_dir": "tests\\btc",
+  "solver_cmd": "python tools/synthetic_suite.py solve --mode metablock --input {input} --output {output}",
+  "timeout_sec": 120.0,
+  "workers": 4,
+  "low_util_threshold_pct": 55.0,
+  "low_util_count": 28,
+  "failed_or_zero_count": 22
+}

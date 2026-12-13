@@ -1,0 +1,35 @@
+{
+  "label": "Baseline BLF (Mock)",
+  "total_tests": 50,
+  "valid_count": 28,
+  "valid_rate_pct": 56.0,
+  "nonzero_n_count": 28,
+  "valid_empty_n0_count": 0,
+  "invalid_penalized_n0_count": 22,
+  "total_n": 209,
+  "mean_n": 4.18,
+  "mean_n_max": 21.82,
+  "total_wa_mm2": 373012356.9471,
+  "mean_wa_mm2": 7460247.1389,
+  "mean_utilization_pct": 17.11,
+  "median_utilization_pct": 21.84,
+  "p10_utilization_pct": 0.0,
+  "total_runtime_sec": 5.4562,
+  "mean_runtime_sec": 0.1091,
+  "p95_runtime_sec": 0.1179,
+  "max_runtime_sec": 0.12,
+  "status_breakdown": {
+    "VALID": 28,
+    "INVALID_SET": 22
+  },
+  "error_code_breakdown": {
+    "VERTEX_COUNT_MISMATCH": 22
+  },
+  "dataset_dir": "tests\\btc",
+  "solver_cmd": "python tools/synthetic_suite.py solve --mode baseline --input {input} --output {output}",
+  "timeout_sec": 120.0,
+  "workers": 4,
+  "low_util_threshold_pct": 55.0,
+  "low_util_count": 28,
+  "failed_or_zero_count": 22
+}
