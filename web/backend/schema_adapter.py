@@ -1,7 +1,9 @@
 """schema_adapter.py — TV4: Lớp Adapter / Normalizer chuẩn hóa JSON Schema.
 
 Tách biệt hoàn toàn Backend & UI khỏi mọi thay đổi tên trường JSON từ TV1–TV3.
-Khi chốt schema thật ở Giai đoạn 5, chỉ cần cập nhật ánh xạ tại file này.
+Hỗ trợ đầy đủ cả:
+  - Schema BTC thật (`L`, `W`, `quantity`, `(set_id, piece_id)`, `vertices`, circle `{set_id, piece_id, center}` tự tra ngược `radius`).
+  - Schema nền (`sheet.width/height`, `polygon`, `id`).
 """
 
 from __future__ import annotations
@@ -16,8 +18,8 @@ DEFAULT_SHEET_HEIGHT = 1500.0
 DEFAULT_SPACING = 1.0
 DEFAULT_INFLATE_DELTA = 0.505
 
-_PAIR_ERROR_RE = re.compile(r"^\s*(?:-\s*)?([A-Za-z0-9_.\-]+)\s*&\s*([A-Za-z0-9_.\-]+)\s*:\s*(.+)$")
-_SINGLE_ERROR_RE = re.compile(r"^\s*(?:-\s*)?([A-Za-z0-9_.\-]+)\s*:\s*(.+)$")
+_PAIR_ERROR_RE = re.compile(r"^\s*(?:-\s*)?([A-Za-z0-9_.\-:#]+)\s*&\s*([A-Za-z0-9_.\-:#]+)\s*:\s*(.+)$")
+_SINGLE_ERROR_RE = re.compile(r"^\s*(?:-\s*)?([A-Za-z0-9_.\-:#]+)\s*:\s*(.+)$")
 _QUOTED_ID_RE = re.compile(r"""["']([^"']+)["']""")
 
 
@@ -26,6 +28,12 @@ def _first_present(mapping: dict[str, Any], keys: tuple[str, ...], default: Any 
         if key in mapping and mapping[key] is not None:
             return mapping[key]
     return default
+
+
+def make_placement_id(set_id: Any, piece_id: Any, occurrence: int = 0) -> str:
+    """Tạo định danh duy nhất cho placement theo cặp (set_id, piece_id)."""
+    base = f"{set_id}:{piece_id}"
+    return base if occurrence <= 0 else f"{base}#{occurrence}"
 
 
 def normalize_point(raw: Any) -> list[float]:
@@ -40,7 +48,10 @@ def normalize_point(raw: Any) -> list[float]:
 
 
 def normalize_sheet(raw_input: dict[str, Any]) -> dict[str, float]:
-    """Chuẩn hóa thông số tấm vải về {width, height, spacing}."""
+    """Chuẩn hóa thông số tấm vải về {width, height, spacing}.
+
+    Hỗ trợ cả cấp gốc BTC (`L` = width, `W` = height) lẫn `sheet.width` / `sheet.height`.
+    """
     sheet_obj = _first_present(raw_input, ("sheet", "board", "fabric", "canvas"), {})
     if not isinstance(sheet_obj, dict):
         sheet_obj = {}
@@ -48,15 +59,15 @@ def normalize_sheet(raw_input: dict[str, Any]) -> dict[str, float]:
     width = float(
         _first_present(
             sheet_obj,
-            ("width", "w", "sheet_width"),
-            _first_present(raw_input, ("sheet_width", "width"), DEFAULT_SHEET_WIDTH),
+            ("width", "L", "w", "sheet_width"),
+            _first_present(raw_input, ("L", "sheet_width", "width"), DEFAULT_SHEET_WIDTH),
         )
     )
     height = float(
         _first_present(
             sheet_obj,
-            ("height", "h", "sheet_height"),
-            _first_present(raw_input, ("sheet_height", "height"), DEFAULT_SHEET_HEIGHT),
+            ("height", "W", "h", "sheet_height"),
+            _first_present(raw_input, ("W", "sheet_height", "height"), DEFAULT_SHEET_HEIGHT),
         )
     )
     spacing = float(
@@ -75,7 +86,12 @@ def _detect_shape(raw_item: dict[str, Any]) -> str:
         return "circle"
     if declared in ("polygon", "poly"):
         return "polygon"
-    if "circle" in raw_item or ("radius" in raw_item or "r" in raw_item):
+    if (
+        "circle" in raw_item
+        or "radius" in raw_item
+        or "r" in raw_item
+        or "center" in raw_item
+    ):
         return "circle"
     return "polygon"
 
@@ -94,19 +110,23 @@ def _extract_circle(raw_item: dict[str, Any]) -> tuple[list[float], float]:
 
 
 def _extract_polygon(raw_item: dict[str, Any]) -> list[list[float]]:
-    raw_pts = _first_present(raw_item, ("polygon", "vertices", "points", "contour"), [])
+    raw_pts = _first_present(raw_item, ("vertices", "polygon", "points", "contour"), [])
     return [normalize_point(pt) for pt in raw_pts]
 
 
 def normalize_piece(raw_piece: dict[str, Any], index: int = 0) -> dict[str, Any]:
     """Chuẩn hóa 1 mảnh trong input về schema nội bộ thống nhất."""
-    pid = str(_first_present(raw_piece, ("id", "piece_id", "name"), f"piece_{index}"))
-    set_id = str(_first_present(raw_piece, ("set_id", "set", "group_id", "bundle_id"), "default"))
+    raw_id = _first_present(raw_piece, ("id", "piece_id", "name"), f"piece_{index}")
+    pid = str(raw_id)
+    set_id = _first_present(raw_piece, ("set_id", "set", "group_id", "bundle_id"), "default")
+    quantity = max(1, int(_first_present(raw_piece, ("quantity", "qty", "count"), 1)))
     shape = _detect_shape(raw_piece)
 
     piece: dict[str, Any] = {
         "id": pid,
+        "piece_id": raw_id,
         "set_id": set_id,
+        "quantity": quantity,
         "shape": shape,
         "can_rotate": bool(_first_present(raw_piece, ("can_rotate", "rotatable"), True)),
         "can_mirror": bool(_first_present(raw_piece, ("can_mirror", "mirrorable", "allow_flip"), False)),
@@ -146,24 +166,42 @@ def normalize_placement(
     raw_item: dict[str, Any],
     index: int = 0,
     piece_lookup: dict[str, dict[str, Any]] | None = None,
+    pair_counts: dict[tuple[str, str], int] | None = None,
 ) -> dict[str, Any]:
-    """Chuẩn hóa 1 placement trong output, tự kế thừa set_id/shape từ input nếu thiếu."""
-    pid = str(_first_present(raw_item, ("id", "piece_id", "name"), f"piece_{index}"))
-    source_piece = (piece_lookup or {}).get(pid, {})
+    """Chuẩn hóa 1 placement trong output.
 
-    set_id = str(
-        _first_present(
-            raw_item,
-            ("set_id", "set", "group_id", "bundle_id"),
-            source_piece.get("set_id", "default"),
-        )
+    - Hỗ trợ cặp `(set_id, piece_id)` của schema BTC thật lẫn `id` đơn.
+    - Tự tra ngược `radius` và `shape` từ `input.pieces` nếu placement hình tròn chỉ có `center`.
+    """
+    raw_piece_id = _first_present(raw_item, ("piece_id", "id", "name"), f"piece_{index}")
+    piece_id_str = str(raw_piece_id)
+    source_piece = (piece_lookup or {}).get(piece_id_str, {})
+
+    raw_set_id = _first_present(
+        raw_item,
+        ("set_id", "set", "group_id", "bundle_id"),
+        source_piece.get("set_id", "default"),
     )
-    has_shape_hint = any(k in raw_item for k in ("shape", "type", "geometry_type", "circle", "radius", "r", "polygon", "vertices", "points"))
+
+    if "piece_id" in raw_item and "id" not in raw_item:
+        pair_key = (str(raw_set_id), piece_id_str)
+        occ = (pair_counts or {}).get(pair_key, 0)
+        if pair_counts is not None:
+            pair_counts[pair_key] = occ + 1
+        canonical_id = make_placement_id(raw_set_id, raw_piece_id, occ)
+    else:
+        canonical_id = str(_first_present(raw_item, ("id",), make_placement_id(raw_set_id, raw_piece_id)))
+
+    has_shape_hint = any(
+        k in raw_item
+        for k in ("shape", "type", "geometry_type", "circle", "radius", "r", "center", "vertices", "polygon", "points")
+    )
     shape = _detect_shape(raw_item) if has_shape_hint else source_piece.get("shape", "polygon")
 
     placement: dict[str, Any] = {
-        "id": pid,
-        "set_id": set_id,
+        "id": canonical_id,
+        "set_id": raw_set_id,
+        "piece_id": raw_piece_id,
         "shape": shape,
         "mirrored": bool(_first_present(raw_item, ("mirrored", "flipped", "is_mirrored"), False)),
         "rotation_deg": float(_first_present(raw_item, ("rotation_deg", "rotation", "angle_deg", "angle"), 0.0)),
@@ -190,11 +228,12 @@ def normalize_output(
 ) -> dict[str, Any]:
     """Chuẩn hóa toàn bộ tài liệu output JSON."""
     piece_lookup = {
-        p["id"]: p for p in (normalized_input or {}).get("pieces", [])
+        str(p["id"]): p for p in (normalized_input or {}).get("pieces", [])
     }
     raw_placements = _first_present(raw_output, ("placements", "solution", "placed", "items"), [])
+    pair_counts: dict[tuple[str, str], int] = {}
     placements = [
-        normalize_placement(item, idx, piece_lookup)
+        normalize_placement(item, idx, piece_lookup, pair_counts)
         for idx, item in enumerate(raw_placements)
     ]
     return {"placements": placements}
@@ -272,34 +311,50 @@ def _round_coord(value: float, precision: int) -> float:
     return round(float(value), precision)
 
 
-def format_clean_output(normalized_output: dict[str, Any], precision: int = 9) -> str:
-    """Xuất output.json sạch (chỉ gồm placements, tọa độ >= 9 chữ số thập phân)."""
+def format_clean_output(
+    normalized_output: dict[str, Any],
+    precision: int = 9,
+    schema_mode: str = "btc",
+) -> str:
+    """Xuất output.json sạch (chỉ gồm placements, tọa độ >= 9 chữ số thập phân).
+
+    - `schema_mode="btc"` (mặc định): đúng contract BTC thật
+      (`{set_id, piece_id, vertices}` hoặc `{set_id, piece_id, center}`).
+    - `schema_mode="legacy"`: xuất dạng nền (`{id, mirrored, rotation_deg, polygon/center}`).
+    """
     digits = max(9, int(precision))
     clean_placements: list[dict[str, Any]] = []
 
     for p in normalized_output.get("placements", []):
-        entry: dict[str, Any] = {
-            "id": p["id"],
-            "mirrored": bool(p.get("mirrored", False)),
-            "rotation_deg": _round_coord(p.get("rotation_deg", 0.0), digits),
-        }
-        if p.get("shape") == "circle":
-            cx, cy = p.get("center") or [0.0, 0.0]
-            entry["shape"] = "circle"
-            entry["center"] = [_round_coord(cx, digits), _round_coord(cy, digits)]
-            entry["radius"] = _round_coord(p.get("radius") or 0.0, digits)
+        if schema_mode == "btc":
+            entry: dict[str, Any] = {
+                "set_id": p.get("set_id", 1),
+                "piece_id": p.get("piece_id", p["id"]),
+            }
+            if p.get("shape") == "circle":
+                cx, cy = p.get("center") or [0.0, 0.0]
+                entry["center"] = [_round_coord(cx, digits), _round_coord(cy, digits)]
+            else:
+                entry["vertices"] = [
+                    [_round_coord(x, digits), _round_coord(y, digits)]
+                    for x, y in (p.get("polygon") or [])
+                ]
         else:
-            entry["polygon"] = [
-                [_round_coord(x, digits), _round_coord(y, digits)]
-                for x, y in (p.get("polygon") or [])
-            ]
+            entry = {
+                "id": p["id"],
+                "mirrored": bool(p.get("mirrored", False)),
+                "rotation_deg": _round_coord(p.get("rotation_deg", 0.0), digits),
+            }
+            if p.get("shape") == "circle":
+                cx, cy = p.get("center") or [0.0, 0.0]
+                entry["shape"] = "circle"
+                entry["center"] = [_round_coord(cx, digits), _round_coord(cy, digits)]
+                entry["radius"] = _round_coord(p.get("radius") or 0.0, digits)
+            else:
+                entry["polygon"] = [
+                    [_round_coord(x, digits), _round_coord(y, digits)]
+                    for x, y in (p.get("polygon") or [])
+                ]
         clean_placements.append(entry)
 
-    # Định dạng số thực đủ số chữ số thập phân yêu cầu (>= 9 chữ số)
-    def _format_num(val: float) -> str:
-        return f"{val:.{digits}f}"
-
-    raw_json = json.dumps({"placements": clean_placements}, indent=2, ensure_ascii=False)
-    # Đảm bảo mọi số tọa độ giữ nguyên dạng thập phân chuẩn nếu cần hiển thị đủ chữ số
-    _ = _format_num
-    return raw_json
+    return json.dumps({"placements": clean_placements}, indent=2, ensure_ascii=False)

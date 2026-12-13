@@ -3,53 +3,235 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>it-hackathon-2026 — Visualizer</title>
-  <style>
-    :root { color-scheme: light; }
-    body { margin: 0; font: 14px/1.5 system-ui, sans-serif; background: #f6f7f9; color: #1c1f23; }
-    header { padding: 16px 24px; background: #fff; border-bottom: 1px solid #e3e6ea; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-    h1 { font-size: 16px; margin: 0 12px 0 0; }
-    main { padding: 24px; }
-    #panel { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
-    .card { background: #fff; border: 1px solid #e3e6ea; border-radius: 8px; padding: 16px; }
-    #canvas-wrap { overflow: auto; max-width: 100%; }
-    svg { background: #fbfbfc; display: block; }
-    .piece { fill: #cfe3ff; stroke: #2f6fcc; stroke-width: 1; }
-    .piece.error { fill: #ffd8d6; stroke: #c62828; stroke-width: 2; }
-    dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; }
-    dt { color: #5b6470; }
-    dd { margin: 0; font-variant-numeric: tabular-nums; }
-    #log { white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: 12px; max-height: 240px; overflow: auto; }
-    .ok { color: #1b7f3b; font-weight: 600; }
-    .wa { color: #c62828; font-weight: 600; }
-  </style>
+  <title>IT Hackathon 2026 — Fabric Nesting Visualizer</title>
+  <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
-  <header>
-    <h1>it-hackathon-2026</h1>
-    <input id="file" type="file" accept="application/json,.json">
-    <button id="run" type="button">Chạy</button>
-    <label><input id="stroke" type="checkbox" checked> viền mảnh</label>
-    <span id="status"></span>
+  <header class="app-header">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">IU</div>
+      <div>
+        <h1 class="brand-title">IT HACKATHON 2026</h1>
+        <span class="brand-sub" data-i18n="brandSub">Trực quan hóa xếp vải &amp; Soi lỗi hình học</span>
+      </div>
+    </div>
+
+    <div class="header-actions">
+      <span id="status" class="status-pill" aria-live="polite">Sẵn sàng</span>
+      <button id="run" class="btn btn-primary" type="button" data-i18n="runSolver">▶ Chạy Solver</button>
+      <button id="btn-rules" class="btn" type="button" data-i18n="rulesBtn">Quy tắc</button>
+      <button id="btn-controls" class="btn" type="button" data-i18n="controlsBtn">Thao tác</button>
+      <div class="lang-group" role="group" aria-label="Chọn ngôn ngữ">
+        <button id="lang-vi" class="lang-btn active" type="button">VI</button>
+        <button id="lang-en" class="lang-btn" type="button">EN</button>
+      </div>
+    </div>
   </header>
 
-  <main id="panel">
-    <section class="card" id="canvas-wrap">
-      <svg id="canvas" viewBox="0 0 6000 1500" width="900" height="225" role="img" aria-label="Sơ đồ xếp hình"></svg>
+  <main class="workspace">
+    <!-- Left Sidebar: Input JSON -->
+    <aside class="panel" aria-label="JSON đầu vào">
+      <div class="panel-header">
+        <h2 class="panel-title" data-i18n="inputTitle">JSON đầu vào</h2>
+        <span id="piece-type-count" class="badge">0 loại</span>
+      </div>
+      <div class="panel-body">
+        <div>
+          <label class="field-label" for="preset-select" data-i18n="presetLabel">Chọn bộ dữ liệu mẫu (Mock)</label>
+          <select id="preset-select" class="select-input"></select>
+        </div>
+
+        <div class="row-actions">
+          <input id="file" type="file" accept="application/json,.json" hidden>
+          <button id="btn-open-input" class="btn" type="button" data-i18n="openJson">Mở tệp JSON</button>
+          <button id="btn-add-set" class="btn btn-primary" type="button" data-i18n="addFullSet">＋ Thêm cả bộ</button>
+        </div>
+
+        <div style="display:flex;flex-direction:column;flex:1;min-height:0;">
+          <label class="field-label" for="input-json" data-i18n="inputEditorLabel">Nội dung JSON đầu vào</label>
+          <textarea
+            id="input-json"
+            class="code-editor"
+            spellcheck="false"
+            aria-label="Nội dung JSON đầu vào"
+          ></textarea>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Center Workspace: Toolbar + Dynamic SVG Viewport -->
+    <section class="panel center-panel" aria-label="Khung vải SVG">
+      <div class="toolbar">
+        <div class="toolbar-group" role="group" aria-label="Điều khiển khung vải">
+          <button id="btn-center" class="btn btn-icon" type="button" title="Căn giữa tấm vải">⌖</button>
+          <button id="btn-zoom-out" class="btn btn-icon" type="button" title="Thu nhỏ">−</button>
+          <input
+            id="zoom-slider"
+            class="zoom-slider"
+            type="range"
+            min="25"
+            max="1800"
+            step="5"
+            value="100"
+            aria-label="Mức thu phóng"
+          >
+          <button id="btn-zoom-in" class="btn btn-icon" type="button" title="Phóng to">＋</button>
+          <span id="zoom-readout" class="zoom-readout">100 %</span>
+        </div>
+
+        <div class="toolbar-group" role="group" aria-label="Kích thước tấm vải">
+          <label class="dim-group">
+            <span>L</span>
+            <input id="sheet-l" class="dim-input" type="number" min="100" step="10" value="6000" aria-label="Chiều dài tấm vải">
+          </label>
+          <label class="dim-group">
+            <span>W</span>
+            <input id="sheet-w" class="dim-input" type="number" min="100" step="10" value="1500" aria-label="Chiều rộng tấm vải">
+          </label>
+          <span class="dim-group">mm</span>
+        </div>
+
+        <div class="toolbar-group">
+          <button id="btn-violations" class="btn btn-violation" type="button">
+            <span data-i18n="violationsLabel">Vi phạm</span>
+            <span id="violation-count" class="badge">0</span>
+          </button>
+          <button id="btn-submit" class="btn btn-primary" type="button" data-i18n="submitBtn">Nộp</button>
+          <button id="btn-clear" class="btn btn-danger-soft" type="button" data-i18n="clearBtn">Xóa hết</button>
+        </div>
+      </div>
+
+      <div class="subtoolbar">
+        <div class="toolbar-group">
+          <label class="toggle-chip inflate-chip">
+            <input id="toggle-inflate" type="checkbox" checked>
+            <span data-i18n="inflateLabel">Viền phình Δ = 0.505 mm</span>
+          </label>
+          <label class="toggle-chip">
+            <input id="stroke" type="checkbox" checked>
+            <span data-i18n="strokeLabel">Viền mảnh</span>
+          </label>
+          <label class="toggle-chip">
+            <input id="toggle-grid" type="checkbox" checked>
+            <span data-i18n="gridLabel">Lưới &amp; Nhãn</span>
+          </label>
+        </div>
+        <span class="hint-text" data-i18n="canvasHint">Lăn chuột để thu phóng · Kéo nền để dịch · Bấm lỗi để phóng tới mảnh</span>
+      </div>
+
+      <div id="viewport-stage" class="viewport-stage">
+        <svg id="canvas" viewBox="0 0 6000 1500" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Sơ đồ xếp hình"></svg>
+        <div id="svg-tooltip" class="svg-tooltip" role="tooltip"></div>
+      </div>
+
+      <div class="canvas-statusbar">
+        <span id="cursor-coords">X: — mm | Y: — mm (gốc dưới-trái)</span>
+        <span id="sheet-meta">Tấm: 6000 × 1500 mm · Δ = 0.505 mm</span>
+      </div>
     </section>
 
-    <section class="card">
-      <dl>
-        <dt>Số mảnh (n)</dt><dd id="m-n">–</dd>
-        <dt>Diện tích dùng</dt><dd id="m-area">–</dd>
-        <dt>Hiệu suất</dt><dd id="m-util">–</dd>
-        <dt>Runtime</dt><dd id="m-runtime">–</dd>
-        <dt>Kết quả</dt><dd id="m-check">–</dd>
-      </dl>
-      <h2 style="font-size:13px;margin:16px 0 6px">Log checker</h2>
-      <div id="log">–</div>
-    </section>
+    <!-- Right Sidebar: Metrics, Error Inspector & Output JSON -->
+    <aside class="panel" aria-label="Chỉ số và JSON đầu ra">
+      <div class="panel-header">
+        <h2 class="panel-title" data-i18n="inspectorTitle">Chỉ số &amp; Soi lỗi</h2>
+        <span id="m-check" class="metric-value">–</span>
+      </div>
+
+      <div class="panel-body">
+        <div class="metrics-grid">
+          <div class="metric-card">
+            <span class="metric-label" data-i18n="metricPieces">Số mảnh (n)</span>
+            <span id="m-n" class="metric-value">–</span>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label" data-i18n="metricUtil">Hiệu suất</span>
+            <span id="m-util" class="metric-value">–</span>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label" data-i18n="metricArea">Diện tích dùng</span>
+            <span id="m-area" class="metric-value" style="font-size:13px;">–</span>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label" data-i18n="metricRuntime">Runtime</span>
+            <span id="m-runtime" class="metric-value" style="font-size:13px;">–</span>
+          </div>
+        </div>
+
+        <div class="section-heading">
+          <span data-i18n="legendTitle">Phân màu theo set_id</span>
+        </div>
+        <div id="set-legend" class="legend-list">
+          <span class="empty-note">Chưa có mảnh</span>
+        </div>
+
+        <div class="section-heading">
+          <span data-i18n="errorListTitle">Danh sách vi phạm (bấm để soi)</span>
+        </div>
+        <div id="error-list" class="error-list">
+          <span class="empty-note" data-i18n="noErrors">Không có vi phạm</span>
+        </div>
+
+        <div class="section-heading">
+          <span data-i18n="checkerLogTitle">Log checker</span>
+        </div>
+        <div id="log" class="checker-log">–</div>
+
+        <div class="section-heading">
+          <span data-i18n="outputTitle">JSON đầu ra</span>
+        </div>
+        <div class="row-actions">
+          <input id="output-file" type="file" accept="application/json,.json" hidden>
+          <button id="btn-import-output" class="btn" type="button" data-i18n="importOutput">Nạp bố trí</button>
+          <button id="btn-download-output" class="btn" type="button" data-i18n="downloadOutput">Tải tệp</button>
+        </div>
+        <pre id="output-json" class="code-preview">{ "placements": [] }</pre>
+      </div>
+    </aside>
   </main>
+
+  <!-- Modal: Rules -->
+  <div id="modal-rules" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-rules-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modal-rules-title" data-i18n="rulesModalTitle">Quy tắc bài toán IT Hackathon 2026</h2>
+        <button class="btn btn-icon" type="button" data-close-modal="modal-rules" aria-label="Đóng">×</button>
+      </div>
+      <div class="modal-body">
+        <p data-i18n="rulesIntro">Tất cả mảnh xếp trên tấm vải <strong>L × W</strong> (mặc định 6000 × 1500 mm, gốc (0, 0) ở góc dưới-trái) phải thỏa mãn:</p>
+        <ul>
+          <li data-i18n="rule1"><strong>Nằm hoàn toàn trong biên:</strong> mọi đỉnh đa giác và biên hình tròn nằm trong [0, L] × [0, W].</li>
+          <li data-i18n="rule2"><strong>Khoảng cách an toàn ≥ 1.0 mm:</strong> hai mảnh bất kỳ không chồng lấn và cách nhau ít nhất 1.0 mm (lớp viền phình Δ = 0.505 mm hỗ trợ soi trực quan khe hở).</li>
+          <li data-i18n="rule3"><strong>Đủ bộ đồng bộ (set_id):</strong> mỗi bộ sản phẩm phải xếp đủ số lượng (quantity) các mảnh thành phần.</li>
+          <li data-i18n="rule4"><strong>Độ chính xác tọa độ:</strong> file <code>output.json</code> sạch gồm mảng <code>placements</code> với tọa độ ≥ 9 chữ số thập phân.</li>
+        </ul>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary" type="button" data-close-modal="modal-rules" data-i18n="closeBtn">Đóng</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Controls -->
+  <div id="modal-controls" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-controls-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modal-controls-title" data-i18n="controlsModalTitle">Hướng dẫn thao tác &amp; Soi lỗi</h2>
+        <button class="btn btn-icon" type="button" data-close-modal="modal-controls" aria-label="Đóng">×</button>
+      </div>
+      <div class="modal-body">
+        <ul>
+          <li data-i18n="ctrl1"><strong>Thu phóng (Zoom):</strong> Lăn chuột trực tiếp trên khung vải, hoặc dùng nút <code>−</code> / thanh trượt / <code>＋</code>.</li>
+          <li data-i18n="ctrl2"><strong>Dịch chuyển (Pan):</strong> Giữ chuột trái và kéo trên khung vải. Bấm <code>⌖</code> để căn giữa lại toàn bộ tấm vải.</li>
+          <li data-i18n="ctrl3"><strong>Soi viền phình Δ = 0.505 mm:</strong> Bật công tắc <em>Viền phình</em> rồi phóng to vào khe giữa 2 mảnh; nếu 2 viền nét đứt đè nhau nghĩa là khe hở &lt; 1.01 mm.</li>
+          <li data-i18n="ctrl4"><strong>Soi lỗi nhanh:</strong> Bấm vào bất kỳ mục nào trong <em>Danh sách vi phạm</em> ở cột phải để tự động phóng to và căn giữa đúng cặp mảnh lỗi.</li>
+          <li data-i18n="ctrl5"><strong>Nạp cặp file bất kỳ:</strong> Dùng <em>Mở tệp JSON</em> (đầu vào) và <em>Nạp bố trí</em> (đầu ra) để kiểm tra ngay không cần backend.</li>
+        </ul>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary" type="button" data-close-modal="modal-controls" data-i18n="closeBtn">Đóng</button>
+      </div>
+    </div>
+  </div>
 
   <script type="module" src="/static/visualizer.js"></script>
 </body>
