@@ -1,0 +1,10 @@
+DATASET REPORT
+rows: 5768
+files: 500/500 tốt
+wall: 189.9s, avg/file: 3.01s
+placed_total: 31258
+weight coverage: 0.956
+y_rank mean/std: 0.510 / 0.261
+angle hist: [2970, 197, 114, 157, 1690, 117, 50, 202, 105, 32, 7, 37, 53, 10, 3, 24]
+
+Failures (tối đa 50):

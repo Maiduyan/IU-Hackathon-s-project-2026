@@ -1,0 +1,104 @@
+{
+  "rows": 11335,
+  "files": 1000,
+  "feature_names": [
+    "area",
+    "perimeter",
+    "obb_w",
+    "obb_h",
+    "rectangularity",
+    "convexity",
+    "aspect_ratio",
+    "compactness",
+    "vertex_count",
+    "rel_area",
+    "quantity",
+    "strip_ratio"
+  ],
+  "baseline": {
+    "rank_mae": 0.3635094165802002,
+    "rank_spearman": -0.1879686532273775,
+    "angle_top1": 0.2838112042346714,
+    "angle_top3": 0.2838112042346714,
+    "n": 11335
+  },
+  "cv_mean": {
+    "rank_mae": 0.181936576962471,
+    "rank_spearman": 0.40946184863799945,
+    "angle_top1": 0.44322893692104104,
+    "angle_top3": 0.6757829730921923
+  },
+  "cv_folds": [
+    {
+      "rank_mae": 0.18443265557289124,
+      "rank_spearman": 0.4057237790109017,
+      "angle_top1": 0.43714159682399645,
+      "angle_top3": 0.6779885310983679,
+      "n": 2267,
+      "fold": 1,
+      "epochs": 424
+    },
+    {
+      "rank_mae": 0.1847231388092041,
+      "rank_spearman": 0.3772543656038143,
+      "angle_top1": 0.44331715924128806,
+      "angle_top3": 0.6788707543008381,
+      "n": 2267,
+      "fold": 2,
+      "epochs": 586
+    },
+    {
+      "rank_mae": 0.18226827681064606,
+      "rank_spearman": 0.4077342500104817,
+      "angle_top1": 0.44596382884869873,
+      "angle_top3": 0.6700485222761359,
+      "n": 2267,
+      "fold": 3,
+      "epochs": 269
+    },
+    {
+      "rank_mae": 0.17831259965896606,
+      "rank_spearman": 0.42747264263930873,
+      "angle_top1": 0.44596382884869873,
+      "angle_top3": 0.6651962946625496,
+      "n": 2267,
+      "fold": 4,
+      "epochs": 383
+    },
+    {
+      "rank_mae": 0.17994621396064758,
+      "rank_spearman": 0.42912420592549094,
+      "angle_top1": 0.4437582708425232,
+      "angle_top3": 0.6868107631230701,
+      "n": 2267,
+      "fold": 5,
+      "epochs": 323
+    }
+  ],
+  "final_epochs": 445,
+  "train_metrics": {
+    "rank_mae": 0.17996397614479065,
+    "rank_spearman": 0.43059887997248325,
+    "angle_top1": 0.4462284958094398,
+    "angle_top3": 0.6929863255403617,
+    "n": 11335
+  },
+  "angle_hist": [
+    3217,
+    929,
+    230,
+    522,
+    2047,
+    386,
+    149,
+    917,
+    699,
+    478,
+    77,
+    321,
+    528,
+    246,
+    85,
+    504
+  ]
+}

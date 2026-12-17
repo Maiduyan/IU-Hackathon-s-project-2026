@@ -1,0 +1,13 @@
+# Artefact sinh tự động / build
+teacher/build/
+.cache/
+__pycache__/
+*.pyc
+*.exe
+
+# Dataset lớn: giữ dataset.npz + meta, bỏ file trung gian
+dataset.npz
+dataset.meta.json
+
+# Trọng số nhị phân (header .hpp mới là bản bàn giao)
+neural_weights.npz

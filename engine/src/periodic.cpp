@@ -25,19 +25,19 @@ static bool fit(const Problem& p,const Placement& a,const std::vector<Placement>
 }
 static bool insert(const Problem& p,int type,int set_id,double period,
                    std::vector<Placement>& used,std::vector<Corner>& corners,
-                   Clock::time_point deadline) {
+                   Clock::time_point deadline,const PieceGuidance* guidance) {
   auto candidates=corners;
   std::sort(candidates.begin(),candidates.end(),[](Corner a,Corner b){return a.y==b.y?a.x<b.x:a.y<b.y;});
   candidates.erase(std::unique(candidates.begin(),candidates.end(),[](Corner a,Corner b){
     return std::abs(a.x-b.x)<1e-6&&std::abs(a.y-b.y)<1e-6;
   }),candidates.end());
-  const double pi=std::acos(-1.0);const double angles[]={0,pi,pi/2,3*pi/2,pi/6,-pi/6,pi/3,-pi/3};
   const auto& piece=p.types[type];
+  auto angles=build_candidate_angles(type,piece.circle,guidance);
   for(auto c:candidates) {
     if(Clock::now()>=deadline) return false;
     if(c.y>p.W||c.x>=period) continue;
-    for(int ai=0;ai<(piece.circle?1:8);++ai) {
-      auto v=place(piece,type,set_id,angles[ai],c.x,c.y);
+    for(double ang:angles) {
+      auto v=place(piece,type,set_id,ang,c.x,c.y);
       if(!fit(p,v,used,period)) continue;
       auto b=v.box;used.push_back(std::move(v));
       corners.push_back({std::fmod(b.x1+GAP,period),b.y0});
@@ -48,19 +48,24 @@ static bool insert(const Problem& p,int type,int set_id,double period,
   }
   return false;
 }
-static Solution cluster(const Problem& p,int k,double period,Clock::time_point deadline,int mode) {
+static Solution cluster(const Problem& p,int k,double period,Clock::time_point deadline,int mode,
+                        const PieceGuidance* guidance) {
   Solution s;std::vector<Corner> corners{{0,0}};
   std::vector<int> order;
-  for(size_t i=0;i<p.types.size();++i) for(int n=0;n<p.types[i].quantity;++n) order.push_back(int(i));
-  auto score=[&](int i) {
-    const auto& t=p.types[i];
-    if(mode==0) return t.area;
-    if(t.circle) return 4*t.radius*t.radius;
-    auto b=bounds(t.vertices);return (b.x1-b.x0)*(b.y1-b.y0);
-  };
-  std::stable_sort(order.begin(),order.end(),[&](int a,int b){return score(a)>score(b);});
+  if(mode==2 && guidance!=nullptr && guidance->type_order.size()==p.types.size()) {
+    for(int t:guidance->type_order) for(int n=0;n<p.types[t].quantity;++n) order.push_back(t);
+  } else {
+    for(size_t i=0;i<p.types.size();++i) for(int n=0;n<p.types[i].quantity;++n) order.push_back(int(i));
+    auto score=[&](int i) {
+      const auto& t=p.types[i];
+      if(mode==0) return t.area;
+      if(t.circle) return 4*t.radius*t.radius;
+      auto b=bounds(t.vertices);return (b.x1-b.x0)*(b.y1-b.y0);
+    };
+    std::stable_sort(order.begin(),order.end(),[&](int a,int b){return score(a)>score(b);});
+  }
   for(int set=1;set<=k;++set) {
-    for(int type:order) if(!insert(p,type,set,period,s.placements,corners,deadline)) return {};
+    for(int type:order) if(!insert(p,type,set,period,s.placements,corners,deadline,guidance)) return {};
   }
   s.sets=k;return s;
 }
@@ -76,22 +81,27 @@ static Solution tile(const Problem& p,const Solution& c,double period) {
   }
   s.sets=repeats*c.sets;return s;
 }
-Solution periodic_search(const Problem& p,Clock::time_point deadline) {
+Solution periodic_search(const Problem& p,Clock::time_point deadline,const PieceGuidance* guidance) {
   Solution best;
   double min_width=0;
   for(const auto& t:p.types) {
     if(t.circle) min_width=std::max(min_width,2*t.radius+GAP);
     else {auto b=bounds(t.vertices);min_width=std::max(min_width,std::min(b.x1-b.x0,b.y1-b.y0)+GAP);}
   }
-  for(int k=1;k<=4 && k<=p.n_ub && Clock::now()<deadline;++k) for(int mode=0;mode<2 && Clock::now()<deadline;++mode) {
+  const int modes_guided[3]={2,0,1};
+  const int modes_plain[2]={0,1};
+  const int* modes=(guidance!=nullptr)?modes_guided:modes_plain;
+  const int num_modes=(guidance!=nullptr)?3:2;
+  for(int k=1;k<=4 && k<=p.n_ub && Clock::now()<deadline;++k) for(int mi=0;mi<num_modes && Clock::now()<deadline;++mi) {
+    int mode=modes[mi];
     double lo=std::max(min_width,k*p.area_set/(p.W*0.97));
     double hi=std::min(p.L,k*p.area_set/(p.W*0.45)+min_width);
     if(lo>=hi) continue;
-    auto c=cluster(p,k,hi,deadline,mode);
+    auto c=cluster(p,k,hi,deadline,mode,guidance);
     if(c.sets!=k) continue;
     for(int iter=0;iter<16 && hi-lo>0.5 && Clock::now()<deadline;++iter) {
       double mid=(lo+hi)*0.5;
-      auto trial=cluster(p,k,mid,deadline,mode);
+      auto trial=cluster(p,k,mid,deadline,mode,guidance);
       if(trial.sets==k) {hi=mid;c=std::move(trial);}
       else lo=mid;
     }
