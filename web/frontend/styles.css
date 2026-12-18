@@ -186,6 +186,10 @@ button:disabled {
 }
 
 /* ── Buttons ────────────────────────────────────────────────────────── */
+[hidden] {
+  display: none !important;
+}
+
 .btn {
   display: inline-flex;
   align-items: center;
@@ -498,12 +502,16 @@ button:disabled {
 .hitl-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 8px;
   padding: 6px 12px;
   border-bottom: 1px solid var(--border);
   background: #081224;
   flex-wrap: wrap;
+}
+
+.hitl-bar .toolbar-group:nth-child(3) {
+  margin-left: auto;
 }
 
 .hitl-badge {

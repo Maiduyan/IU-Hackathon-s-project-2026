@@ -3,7 +3,7 @@
   "W": 1500.0,
   "pieces": [
     {
-      "id": 1,
+      "id": "piece1",
       "quantity": 1,
       "vertices": [
         [0.0, 0.0],
@@ -15,7 +15,7 @@
       ]
     },
     {
-      "id": 2,
+      "id": "piece2",
       "quantity": 1,
       "vertices": [
         [0.0, 0.0],
@@ -29,7 +29,7 @@
       ]
     },
     {
-      "id": 3,
+      "id": "piece3",
       "quantity": 2,
       "radius": 80.0
     }

@@ -29,7 +29,7 @@ const SET_PALETTE = [
 
 const I18N = {
   vi: {
-    brandSub: "Trực quan hóa xếp vải & Soi lỗi hình học",
+    brandSub: "Tứ anh Tài",
     runSolver: "▶ Chạy Solver",
     rulesBtn: "Quy tắc",
     controlsBtn: "Thao tác",
@@ -47,7 +47,6 @@ const I18N = {
     canvasHint: "Lăn chuột thu phóng · Kéo nền để dịch · Kéo mảnh để di chuyển",
     hitlMode: "Chỉnh tay",
     hitlNone: "Chưa chọn mảnh",
-    mirrorBtn: "⇄ Lật",
     undoBtn: "↶ Hoàn tác",
     resetLayoutBtn: "⟲ Khôi phục",
     manualTag: "Chỉnh tay",
@@ -88,7 +87,7 @@ const I18N = {
     emptyPieces: "Chưa có mảnh",
   },
   en: {
-    brandSub: "Fabric Nesting Visualizer & Visual Error Inspector",
+    brandSub: "Tứ anh Tài",
     runSolver: "▶ Run Solver",
     rulesBtn: "Rules",
     controlsBtn: "Controls",
@@ -106,7 +105,6 @@ const I18N = {
     canvasHint: "Scroll to zoom · Drag background to pan · Drag any piece to move",
     hitlMode: "Manual Edit",
     hitlNone: "No piece selected",
-    mirrorBtn: "⇄ Flip",
     undoBtn: "↶ Undo",
     resetLayoutBtn: "⟲ Reset edits",
     manualTag: "Manual",
@@ -194,7 +192,6 @@ const els = {
   langEn: document.getElementById("lang-en"),
   hitlSelected: document.getElementById("hitl-selected"),
   rotButtons: Array.from(document.querySelectorAll("[data-rot]")),
-  btnMirror: document.getElementById("btn-mirror"),
   btnUndo: document.getElementById("btn-undo"),
   btnResetLayout: document.getElementById("btn-reset-layout"),
   btnDrawDefect: document.getElementById("btn-draw-defect"),
@@ -697,7 +694,6 @@ function snapshotPlacementGeometry(p) {
     radius: p.radius,
     polygon: (p.polygon ?? []).map(([x, y]) => [x, y]),
     rotation_deg: Number(state.pieceAngles.get(p.id) ?? p.rotation_deg) || 0,
-    mirrored: Boolean(p.mirrored),
   };
 }
 
@@ -730,9 +726,6 @@ function syncRawPlacement(idx, normPlacement) {
 
   if (rawItem.rotation_deg !== undefined || state.schemaMode === "legacy") {
     rawItem.rotation_deg = Number(normPlacement.rotation_deg) || 0;
-  }
-  if (rawItem.mirrored !== undefined || state.schemaMode === "legacy") {
-    rawItem.mirrored = Boolean(normPlacement.mirrored);
   }
 }
 
@@ -777,16 +770,6 @@ function applyRotationToPlacement(idx, startSnap, deltaDeg, cx, cy) {
   syncRawPlacement(idx, target);
 }
 
-function applyMirrorToPlacement(idx, startSnap, cx) {
-  const target = state.normalizedOutput?.placements?.[idx];
-  if (!target) return;
-  if (startSnap.shape !== "circle") {
-    target.polygon = startSnap.polygon.map(([x, y]) => [2 * cx - x, y]);
-  }
-  target.mirrored = !startSnap.mirrored;
-  syncRawPlacement(idx, target);
-}
-
 function runRealtimeValidationAndRender() {
   if (!state.normalizedInput || !state.normalizedOutput) return;
   const res = quickValidate(state.normalizedInput, state.normalizedOutput);
@@ -812,7 +795,6 @@ function updateHitlBar() {
   for (const btn of els.rotButtons) {
     btn.disabled = !hasSelection || !isPolygon;
   }
-  els.btnMirror.disabled = !hasSelection || !isPolygon;
   els.btnUndo.disabled = state.undoStack.length === 0;
   els.btnResetLayout.disabled = state.undoStack.length === 0;
 }
@@ -834,17 +816,6 @@ function nudgeSelectedBy(dx, dy) {
   const p = state.normalizedOutput.placements[idx];
   pushUndoSnapshot(state.rawOutput);
   applyTranslationToPlacement(idx, snapshotPlacementGeometry(p), dx, dy);
-  runRealtimeValidationAndRender();
-}
-
-function mirrorSelected() {
-  const idx = findPlacementIndexById(state.selectedId);
-  if (idx < 0) return;
-  const p = state.normalizedOutput.placements[idx];
-  if (p.shape === "circle") return;
-  pushUndoSnapshot(state.rawOutput);
-  const b = getPlacementBounds(p);
-  applyMirrorToPlacement(idx, snapshotPlacementGeometry(p), b.cx);
   runRealtimeValidationAndRender();
 }
 
@@ -1300,7 +1271,7 @@ function showTooltip(evt, placement, area, errEntries) {
     <div>set_id: <b>${placement.set_id}</b> · piece_id: <b>${placement.piece_id ?? placement.id}</b></div>
     <div>Hình: ${placement.shape} (${dimInfo})</div>
     <div>Diện tích: ${area.toFixed(2)} mm²</div>
-    <div>Xoay: ${normalizeAngleDeg(state.pieceAngles.get(placement.id) ?? placement.rotation_deg ?? 0).toFixed(1)}° · Lật: ${placement.mirrored ? "Có" : "Không"}</div>
+    <div>Xoay: ${normalizeAngleDeg(state.pieceAngles.get(placement.id) ?? placement.rotation_deg ?? 0).toFixed(1)}°</div>
     ${errHtml}
   `;
   els.tooltip.classList.add("visible");
@@ -2136,7 +2107,6 @@ for (const btn of els.rotButtons) {
     if (Number.isFinite(deg)) rotateSelectedBy(deg);
   });
 }
-els.btnMirror.addEventListener("click", mirrorSelected);
 els.btnUndo.addEventListener("click", undoLastEdit);
 els.btnResetLayout.addEventListener("click", resetManualEdits);
 

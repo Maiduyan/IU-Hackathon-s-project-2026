@@ -342,7 +342,6 @@ def format_clean_output(
         else:
             entry = {
                 "id": p["id"],
-                "mirrored": bool(p.get("mirrored", False)),
                 "rotation_deg": _round_coord(p.get("rotation_deg", 0.0), digits),
             }
             if p.get("shape") == "circle":

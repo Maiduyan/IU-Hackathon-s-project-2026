@@ -57,6 +57,16 @@ _CLEARANCE_IDX_RE = re.compile(r"clearance\s+at\s+(\d+)\s*,\s*(\d+)", re.IGNOREC
 app = FastAPI(title="it-hackathon-2026 demo", version="2.0.0")
 
 
+@app.middleware("http")
+async def disable_static_cache(request: Any, call_next: Any) -> Any:
+    """Ngăn trình duyệt cache lệch bản HTML/JS/CSS khi reload trang."""
+    response = await call_next(request)
+    path = request.url.path
+    if path == "/" or path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 def resolve_solver_path() -> Path:
     """Đọc SOLVER_BIN từ env (hook mở rộng), mặc định build/solver(.exe)."""
     env_bin = os.environ.get("SOLVER_BIN", "").strip()
@@ -241,9 +251,13 @@ def _builtin_validate(
     if not placements:
         return "WA", "WA:\n  - Chưa có mảnh nào trong placements.", []
 
-    # 1. Kiểm tra biên tấm vải
+    # 1. Kiểm tra biên tấm vải & cấm lật (mirror)
     bboxes: list[tuple[float, float, float, float]] = []
     for p in placements:
+        if p.get("mirrored"):
+            reason = "vi phạm phép biến đổi cứng: không được lật (mirror)"
+            errors.append({"id": p["id"], "reason": reason})
+            log_lines.append(f"  - {p['id']}: {reason}")
         minx, miny, maxx, maxy = _item_bbox(p)
         bboxes.append((minx, miny, maxx, maxy))
         if (
@@ -618,6 +632,42 @@ def list_mocks() -> JSONResponse:
     return JSONResponse({"mocks": _list_mock_cases()})
 
 
+def _build_solver_input(problem: dict[str, Any]) -> dict[str, Any]:
+    """Chuẩn hóa mọi input (BTC hoặc Legacy) sang đúng JSON BTC cho ./solver (id bắt buộc là string)."""
+    norm_in = normalize_input(problem)
+    sheet = norm_in["sheet"]
+    pieces_out: list[dict[str, Any]] = []
+    for idx, p in enumerate(norm_in.get("pieces", [])):
+        entry: dict[str, Any] = {
+            "id": str(p.get("id", f"piece{idx + 1}")),
+            "quantity": max(1, int(p.get("quantity", 1))),
+        }
+        if p.get("shape") == "circle":
+            entry["radius"] = float(p.get("radius") or 0.0)
+        else:
+            entry["vertices"] = [
+                [float(pt[0]), float(pt[1])] for pt in (p.get("polygon") or [])
+            ]
+        pieces_out.append(entry)
+    return {
+        "L": float(sheet["width"]),
+        "W": float(sheet["height"]),
+        "pieces": pieces_out,
+    }
+
+
+def _resolve_solver_time_budget() -> str | None:
+    """Ngân sách chạy solver cho Web Demo (mặc định 3s, đặt SOLVER_TIME_BUDGET=0 để dùng mặc định C++)."""
+    raw = os.environ.get("SOLVER_TIME_BUDGET", "3").strip()
+    if not raw:
+        return None
+    try:
+        val = float(raw)
+    except ValueError:
+        return "3"
+    return None if val <= 0 else str(val)
+
+
 @app.post("/api/run")
 async def run_solver(
     input_file: UploadFile = File(...),
@@ -635,15 +685,21 @@ async def run_solver(
         )
 
     if use_real_solver:
+        solver_input = _build_solver_input(problem)
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             input_path = tmp_path / "input.json"
             output_path = tmp_path / "output.json"
-            input_path.write_text(json.dumps(problem, ensure_ascii=False), encoding="utf-8")
+            input_path.write_text(json.dumps(solver_input, ensure_ascii=False), encoding="utf-8")
+
+            cmd = [str(solver_path), "--input", str(input_path), "--output", str(output_path)]
+            time_budget = _resolve_solver_time_budget()
+            if time_budget is not None:
+                cmd.extend(["--time-budget", time_budget])
 
             try:
                 proc = subprocess.run(
-                    [str(solver_path), "--input", str(input_path), "--output", str(output_path)],
+                    cmd,
                     capture_output=True,
                     text=True,
                     timeout=RUN_TIMEOUT,
@@ -662,7 +718,7 @@ async def run_solver(
             except json.JSONDecodeError as exc:
                 raise HTTPException(500, f"Output từ solver không phải JSON hợp lệ: {exc}") from exc
 
-        payload = _evaluate_pair(problem, solution, mode="solver", started_at=started_at)
+        payload = _evaluate_pair(solver_input, solution, mode="solver", started_at=started_at)
         return JSONResponse(payload)
 
     # Mock Fallback: không trả 500 khi chưa có binary ./solver

@@ -319,7 +319,6 @@ export function buildCleanOutputJson(normalizedOutput, precision = 9, schemaMode
 
     const base = {
       id: p.id,
-      mirrored: Boolean(p.mirrored),
       rotation_deg: roundCoord(p.rotation_deg ?? 0),
     };
     if (p.shape === "circle") {

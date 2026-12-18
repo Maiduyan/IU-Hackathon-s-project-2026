@@ -15,7 +15,7 @@ export const MOCK_PRESETS = {
       W: 1500.0,
       pieces: [
         {
-          id: 1,
+          id: "piece1",
           quantity: 1,
           vertices: [
             [0.0, 0.0],
@@ -27,7 +27,7 @@ export const MOCK_PRESETS = {
           ],
         },
         {
-          id: 2,
+          id: "piece2",
           quantity: 1,
           vertices: [
             [0.0, 0.0],
@@ -41,7 +41,7 @@ export const MOCK_PRESETS = {
           ],
         },
         {
-          id: 3,
+          id: "piece3",
           quantity: 2,
           radius: 80.0,
         },
@@ -51,7 +51,7 @@ export const MOCK_PRESETS = {
       placements: [
         {
           set_id: 1,
-          piece_id: 1,
+          piece_id: "piece1",
           vertices: [
             [20.0, 20.0],
             [440.0, 20.0],
@@ -63,7 +63,7 @@ export const MOCK_PRESETS = {
         },
         {
           set_id: 1,
-          piece_id: 2,
+          piece_id: "piece2",
           vertices: [
             [500.0, 20.0],
             [860.0, 20.0],
@@ -75,11 +75,11 @@ export const MOCK_PRESETS = {
             [500.0, 320.0],
           ],
         },
-        { set_id: 1, piece_id: 3, center: [300.0, 290.0] },
-        { set_id: 1, piece_id: 3, center: [960.0, 120.0] },
+        { set_id: 1, piece_id: "piece3", center: [300.0, 290.0] },
+        { set_id: 1, piece_id: "piece3", center: [960.0, 120.0] },
         {
           set_id: 2,
-          piece_id: 1,
+          piece_id: "piece1",
           vertices: [
             [20.0, 460.0],
             [440.0, 460.0],
@@ -91,7 +91,7 @@ export const MOCK_PRESETS = {
         },
         {
           set_id: 2,
-          piece_id: 2,
+          piece_id: "piece2",
           vertices: [
             [500.0, 460.0],
             [860.0, 460.0],
@@ -103,8 +103,8 @@ export const MOCK_PRESETS = {
             [500.0, 760.0],
           ],
         },
-        { set_id: 2, piece_id: 3, center: [300.0, 730.0] },
-        { set_id: 2, piece_id: 3, center: [960.0, 560.0] },
+        { set_id: 2, piece_id: "piece3", center: [300.0, 730.0] },
+        { set_id: 2, piece_id: "piece3", center: [960.0, 560.0] },
       ],
     },
   },

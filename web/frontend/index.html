@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>IT Hackathon 2026 — Fabric Nesting Visualizer</title>
-  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/styles.css?v=20261218">
 </head>
 <body>
   <header class="app-header">
@@ -12,7 +12,7 @@
       <div class="brand-mark" aria-hidden="true">IU</div>
       <div>
         <h1 class="brand-title">IT HACKATHON 2026</h1>
-        <span class="brand-sub" data-i18n="brandSub">Trực quan hóa xếp vải &amp; Soi lỗi hình học</span>
+        <span class="brand-sub" data-i18n="brandSub">Tứ anh Tài</span>
       </div>
     </div>
 
@@ -57,7 +57,7 @@
           ></textarea>
         </div>
 
-        <details class="ext-section" open>
+        <details id="defect-section" class="ext-section" hidden>
           <summary class="ext-summary">
             <span data-i18n="defectSectionTitle">Vùng vải lỗi (Defect Zones)</span>
             <span id="defect-count" class="badge">0</span>
@@ -152,18 +152,17 @@
           <span id="hitl-selected" class="hitl-selected" data-i18n="hitlNone">Chưa chọn mảnh</span>
         </div>
 
-        <div class="toolbar-group" role="group" aria-label="Xoay và lật mảnh">
+        <div class="toolbar-group" role="group" aria-label="Xoay mảnh">
           <button id="btn-rot-m90" class="btn btn-xs" type="button" data-rot="-90" title="Xoay −90°" disabled>↺ −90°</button>
           <button id="btn-rot-m15" class="btn btn-xs" type="button" data-rot="-15" title="Xoay −15°" disabled>−15°</button>
           <button id="btn-rot-m1" class="btn btn-xs" type="button" data-rot="-1" title="Xoay −1° (Q)" disabled>−1°</button>
           <button id="btn-rot-p1" class="btn btn-xs" type="button" data-rot="1" title="Xoay +1° (E)" disabled>+1°</button>
           <button id="btn-rot-p15" class="btn btn-xs" type="button" data-rot="15" title="Xoay +15°" disabled>+15°</button>
           <button id="btn-rot-p90" class="btn btn-xs" type="button" data-rot="90" title="Xoay +90° (R)" disabled>↻ +90°</button>
-          <button id="btn-mirror" class="btn btn-xs" type="button" title="Lật ngang mảnh" data-i18n="mirrorBtn" disabled>⇄ Lật</button>
         </div>
 
         <div class="toolbar-group" role="group" aria-label="Lịch sử chỉnh sửa">
-          <button id="btn-draw-defect" class="btn btn-xs" type="button" title="Kéo trên khung vải để vẽ vùng vải lỗi" data-i18n="drawDefectBtn">＋ Vẽ vùng lỗi</button>
+          <button id="btn-draw-defect" class="btn btn-xs" type="button" title="Kéo trên khung vải để vẽ vùng vải lỗi" data-i18n="drawDefectBtn" hidden>＋ Vẽ vùng lỗi</button>
           <button id="btn-undo" class="btn btn-xs" type="button" title="Hoàn tác (Ctrl+Z)" data-i18n="undoBtn" disabled>↶ Hoàn tác</button>
           <button id="btn-reset-layout" class="btn btn-xs" type="button" title="Khôi phục bố trí ban đầu" data-i18n="resetLayoutBtn" disabled>⟲ Khôi phục</button>
         </div>
@@ -226,7 +225,7 @@
         </div>
         <div id="log" class="checker-log">–</div>
 
-        <details class="ext-section" open>
+        <details id="defect-section" class="ext-section" hidden>
           <summary class="ext-summary">
             <span data-i18n="esgTitle">Quy đổi ROI &amp; ESG (CO₂)</span>
           </summary>
@@ -329,6 +328,6 @@
     </div>
   </div>
 
-  <script type="module" src="/static/visualizer.js"></script>
+  <script type="module" src="/static/visualizer.js?v=20261218"></script>
 </body>
 </html>
