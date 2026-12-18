@@ -23,6 +23,52 @@ static bool feasible(const Problem& p,const Placement& v,const std::vector<Place
   return true;
 }
 
+// ---------- Contact Sliding: trượt mảnh sát biên sau khi đặt ----------
+static Placement slide_piece(const Problem& p, Placement v,
+                             const std::vector<Placement>& used,
+                             Grid& grid, std::vector<int>& nearby) {
+  Placement best = v;
+  // Trượt sang trái: binary search trên x
+  double lo_x = 0.0, hi_x = best.box.x0;
+  for (int iter = 0; iter < 12 && hi_x - lo_x > 1e-4; ++iter) {
+    double mid = (lo_x + hi_x) * 0.5;
+    Placement trial = best;
+    double dx = mid - best.box.x0;
+    trial.box.x0 = mid; trial.box.x1 = mid + (best.box.x1 - best.box.x0);
+    if (!trial.circle) {
+      for (auto& q : trial.vertices) q.x += dx;
+    } else {
+      trial.center.x += dx;
+    }
+    if (feasible(p, trial, used, grid, nearby)) {
+      best = std::move(trial);
+      hi_x = mid;
+    } else {
+      lo_x = mid;
+    }
+  }
+  // Trượt xuống dưới: binary search trên y
+  double lo_y = 0.0, hi_y = best.box.y0;
+  for (int iter = 0; iter < 12 && hi_y - lo_y > 1e-4; ++iter) {
+    double mid = (lo_y + hi_y) * 0.5;
+    Placement trial = best;
+    double dy = mid - best.box.y0;
+    trial.box.y0 = mid; trial.box.y1 = mid + (best.box.y1 - best.box.y0);
+    if (!trial.circle) {
+      for (auto& q : trial.vertices) q.y += dy;
+    } else {
+      trial.center.y += dy;
+    }
+    if (feasible(p, trial, used, grid, nearby)) {
+      best = std::move(trial);
+      hi_y = mid;
+    } else {
+      lo_y = mid;
+    }
+  }
+  return best;
+}
+
 static bool insert_piece(const Problem& p,int type,int set_id,
                          std::vector<Placement>& used,std::vector<Corner>& corners,
                          Grid& grid,Clock::time_point deadline,bool prefer_x,
@@ -35,6 +81,13 @@ static bool insert_piece(const Problem& p,int type,int set_id,
   candidates.erase(std::unique(candidates.begin(),candidates.end(),[](Corner a,Corner b){
     return std::abs(a.x-b.x)<1e-6&&std::abs(a.y-b.y)<1e-6;
   }),candidates.end());
+  // Thêm đỉnh của các đa giác lom đã đặt làm điểm ứng viên (phù hợp khe hẹp)
+  if (!t.circle) {
+    for (const auto& vtx : t.vertices) {
+      candidates.push_back({vtx.x + GAP, vtx.y});
+      candidates.push_back({vtx.x, vtx.y + GAP});
+    }
+  }
   std::vector<int> nearby;
   auto angles=build_candidate_angles(type,t.circle,&guidance,&primary_angle);
   Placement best;bool found=false;
@@ -50,6 +103,8 @@ static bool insert_piece(const Problem& p,int type,int set_id,
           (v.box.y0>best.box.y0+1e-8 ||
           (std::abs(v.box.y0-best.box.y0)<1e-8&&v.box.x0>best.box.x0+1e-8)))) continue;
       if(feasible(p,v,used,grid,nearby)) {
+        // Contact Sliding: trượt sát biên trái và dưới sau khi đặt
+        v = slide_piece(p, std::move(v), used, grid, nearby);
         bool better=prefer_x?
           (v.box.x0<best.box.x0-1e-8 ||
            (std::abs(v.box.x0-best.box.x0)<1e-8 &&
@@ -71,6 +126,13 @@ static bool insert_piece(const Problem& p,int type,int set_id,
   corners.push_back({b.x1+GAP,b.y0});
   corners.push_back({b.x0,b.y1+GAP});
   corners.push_back({b.x1+GAP,b.y1+GAP});
+  // Thêm các đỉnh của đa giác vừa đặt làm corners (giúp lấp khe vùng lom)
+  if (!used.back().circle) {
+    for (const auto& vtx : used.back().vertices) {
+      corners.push_back({vtx.x + GAP, vtx.y});
+      corners.push_back({vtx.x, vtx.y + GAP});
+    }
+  }
   return true;
 }
 
@@ -82,7 +144,7 @@ struct StrategyState {
 
 static Solution one_run_guided(const Problem& p,const StrategyState& st,
                                const PieceGuidance& guidance,Clock::time_point deadline,
-                               double& out_score) {
+                               double& out_score,double reject_threshold=0.0) {
   Solution out;
   std::vector<Placement> used;std::vector<Corner> corners{{0,0}};
   Grid grid;
@@ -105,6 +167,16 @@ static Solution one_run_guided(const Problem& p,const StrategyState& st,
     }
     for(size_t k=mark;k<used.size();++k) max_x=std::max(max_x,used[k].box.x1);
     out.sets=set;out.placements=used;
+
+    // Fast-reject: nếu upper-bound của điểm số chưa vượt ngưỡng chấm dứt sớm
+    if(reject_threshold>0.0) {
+      double partial_upper = static_cast<double>(out.sets)*10000.0 + (p.L - max_x);
+      if(partial_upper < reject_threshold) {
+        // Không thể thắng, trả về điểm số thấp để bị từ chối
+        out_score = partial_upper + partial_ratio*100.0;
+        return out;
+      }
+    }
   }
   out_score=static_cast<double>(out.sets)*10000.0+(p.L-max_x)+partial_ratio*100.0;
   return out;
@@ -131,10 +203,17 @@ static StrategyState apply_rl_operator(int op,const StrategyState& cur,
   const double pi=std::acos(-1.0);
 
   if(op==0) {
-    // Op 0: Swap 2 random pieces.
+    // Op 0: Hoán đổi 2 mảnh, ưu tiên hoán đổi mảnh diện tích lớn (xuống biên phải).
     std::uniform_int_distribution<size_t> dist(0,M-1);
     size_t i=dist(rng),j=dist(rng);
     if(i!=j) {
+      // Bias: chọn i với xác suất cao hơn nếu diện tích lớn (tạo kè trống biên phải)
+      double area_i=p.types[next.order[i]].area;
+      double area_j=p.types[next.order[j]].area;
+      std::uniform_real_distribution<double> u01(0.0,1.0);
+      if(area_i < area_j && u01(rng) < 0.7) {
+        std::swap(i,j); // đưa mảnh lớn ra vị trí i
+      }
       std::swap(next.order[i],next.order[j]);
       std::swap(next.angles[i],next.angles[j]);
     }
@@ -291,22 +370,35 @@ Solution solve(const Problem& p,double seconds,unsigned seed) {
 
   // Phase 3: RL Adaptive Operator (DiscountedUCB1) + Simulated Annealing
   if(best.sets<p.n_ub && Clock::now()<deadline && !best_state.order.empty()) {
-    mlp::DiscountedUCB1 bandit(5,0.95,1.0,seed);
+    mlp::LinUCB bandit(5,7,1.0,seed);
     StrategyState cur_state=best_state;
     double cur_score=best_score;
     auto sa_start=Clock::now();
     const double sa_total_ms=std::max(1.0,std::chrono::duration<double,std::milli>(deadline-sa_start).count());
     std::uniform_real_distribution<double> u01(0.0,1.0);
+    int sa_iter=0;
+    double best_max_x=0.0;
+    for(const auto& pl:best.placements) best_max_x=std::max(best_max_x,pl.box.x1);
+    auto make_context=[&](double time_frac,double temp_frac) -> std::vector<double> {
+      double sets_frac=static_cast<double>(best.sets)/static_cast<double>(std::max(1,p.n_ub));
+      double gap_frac=(p.L>0.0)?(p.L-best_max_x)/p.L:0.0;
+      double temp_log=std::log(std::max(1.0,temp_frac*200.0))/std::log(200.0);
+      double iter_log=std::log(static_cast<double>(sa_iter+1))/std::log(1000.0);
+      double score_frac=best_score/(static_cast<double>(p.n_ub)*10000.0+p.L);
+      return {time_frac,sets_frac,0.0,gap_frac,temp_log,iter_log,score_frac};
+    };
 
     while(Clock::now()<deadline && best.sets<p.n_ub) {
       double elapsed_ms=std::chrono::duration<double,std::milli>(Clock::now()-sa_start).count();
       double frac=std::clamp(elapsed_ms/sa_total_ms,0.0,1.0);
       double temp=200.0*std::pow(0.005,frac); // cools 200.0 -> 1.0
+      double time_frac=std::clamp(1.0-elapsed_ms/sa_total_ms,0.0,1.0);
 
-      int op=bandit.select_operator();
+      std::vector<double> ctx=make_context(time_frac,temp);
+      int op=bandit.select_operator(ctx);
       StrategyState cand_state=apply_rl_operator(op,cur_state,guidance,p,rng);
       double cand_score=0.0;
-      auto cand_sol=one_run_guided(p,cand_state,guidance,deadline,cand_score);
+      auto cand_sol=one_run_guided(p,cand_state,guidance,deadline,cand_score,cur_score);
 
       if(Clock::now()>=deadline && cand_sol.sets<best.sets) break;
 
@@ -318,6 +410,8 @@ Solution solve(const Problem& p,double seconds,unsigned seed) {
         best_state=cand_state;
         cur_score=cand_score;
         cur_state=std::move(cand_state);
+        best_max_x=0.0;
+        for(const auto& pl:best.placements) best_max_x=std::max(best_max_x,pl.box.x1);
         reward=10.0;
       } else if(cand_score>cur_score) {
         cur_score=cand_score;
@@ -334,7 +428,8 @@ Solution solve(const Problem& p,double seconds,unsigned seed) {
           reward=0.0;
         }
       }
-      bandit.update_reward(op,reward);
+      bandit.update_reward(op,reward,ctx);
+      ++sa_iter;
     }
   }
 

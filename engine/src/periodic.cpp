@@ -1,9 +1,11 @@
 #include "periodic.h"
 #include "geometry.h"
 #include "validator.h"
+#include "rl_selector.hpp"
 #include <algorithm>
 #include <cmath>
 #include <numeric>
+#include <random>
 
 namespace nest {
 struct Corner {double x,y;};
@@ -23,6 +25,31 @@ static bool fit(const Problem& p,const Placement& a,const std::vector<Placement>
   }
   return true;
 }
+// ---------- Contact Sliding cho periodic (chỉ trượt xuống để giữ khoảng thời gian) ----------
+static Placement slide_piece_periodic(const Problem& p, Placement v,
+                                      const std::vector<Placement>& used,double period) {
+  Placement best = v;
+  double lo_y = 0.0, hi_y = best.box.y0;
+  for (int iter = 0; iter < 10 && hi_y - lo_y > 1e-4; ++iter) {
+    double mid = (lo_y + hi_y) * 0.5;
+    Placement trial = best;
+    double dy = mid - best.box.y0;
+    trial.box.y0 = mid; trial.box.y1 = mid + (best.box.y1 - best.box.y0);
+    if (!trial.circle) {
+      for (auto& q : trial.vertices) q.y += dy;
+    } else {
+      trial.center.y += dy;
+    }
+    if (fit(p, trial, used, period)) {
+      best = std::move(trial);
+      hi_y = mid;
+    } else {
+      lo_y = mid;
+    }
+  }
+  return best;
+}
+
 static bool insert(const Problem& p,int type,int set_id,double period,
                    std::vector<Placement>& used,std::vector<Corner>& corners,
                    Clock::time_point deadline,const PieceGuidance* guidance) {
@@ -32,6 +59,13 @@ static bool insert(const Problem& p,int type,int set_id,double period,
     return std::abs(a.x-b.x)<1e-6&&std::abs(a.y-b.y)<1e-6;
   }),candidates.end());
   const auto& piece=p.types[type];
+  // Thêm đỉnh đa giác thật làm ứng viên (giới hạn số lượng để tránh chậm)
+  if (!piece.circle) {
+    for (const auto& vtx : piece.vertices) {
+      candidates.push_back({vtx.x + GAP, vtx.y});
+      candidates.push_back({vtx.x, vtx.y + GAP});
+    }
+  }
   auto angles=build_candidate_angles(type,piece.circle,guidance);
   for(auto c:candidates) {
     if(Clock::now()>=deadline) return false;
@@ -39,6 +73,8 @@ static bool insert(const Problem& p,int type,int set_id,double period,
     for(double ang:angles) {
       auto v=place(piece,type,set_id,ang,c.x,c.y);
       if(!fit(p,v,used,period)) continue;
+      // Contact Sliding: trượt xuống dưới trong khoảng thời gian
+      v = slide_piece_periodic(p, std::move(v), used, period);
       auto b=v.box;used.push_back(std::move(v));
       corners.push_back({std::fmod(b.x1+GAP,period),b.y0});
       corners.push_back({b.x0,b.y1+GAP});
@@ -83,6 +119,7 @@ static Solution tile(const Problem& p,const Solution& c,double period) {
 }
 Solution periodic_search(const Problem& p,Clock::time_point deadline,const PieceGuidance* guidance) {
   Solution best;
+  double best_period=0.0;
   double min_width=0;
   for(const auto& t:p.types) {
     if(t.circle) min_width=std::max(min_width,2*t.radius+GAP);
@@ -106,8 +143,83 @@ Solution periodic_search(const Problem& p,Clock::time_point deadline,const Piece
       else lo=mid;
     }
     auto s=tile(p,c,hi);
-    if(s.sets>best.sets && validate(p,s).ok) best=std::move(s);
+    if(s.sets>best.sets && validate(p,s).ok) {
+      best=std::move(s);
+      best_period=hi;
+    }
   }
+
+  // ---------- Periodic RL+SA refinement ----------
+  if(best.sets>0 && best_period>0.0 && Clock::now()<deadline) {
+    mlp::LinUCB bandit(3,5,1.0,20261226u);
+    std::mt19937 rng(20261226u);
+    Solution cur=best;
+    double cur_period=best_period;
+    double temp_start=5.0;
+    std::uniform_real_distribution<double> u01(0.0,1.0);
+    int sa_iter=0;
+    while(Clock::now()<deadline && sa_iter<300) {
+      ++sa_iter;
+      double frac=static_cast<double>(sa_iter)/300.0;
+      double temp=temp_start*std::pow(0.001,frac);
+      std::vector<double> ctx={
+        1.0-frac,              // time remaining fraction
+        temp/temp_start,       // temperature fraction
+        static_cast<double>(cur.sets)/std::max(1,p.n_ub),
+        cur_period/p.L,        // period relative to sheet length
+        static_cast<double>(best.sets)/std::max(1,p.n_ub)
+      };
+      int op=bandit.select_operator(ctx);
+      Solution trial=cur;
+      double reward=0.0;
+      if(op==0) {
+        // Perturb period
+        double new_period=cur_period*(1.0+(u01(rng)-0.5)*0.1);
+        new_period=std::max(new_period,1.0);
+        auto c=cluster(p,cur.sets,new_period,deadline,2,guidance);
+        if(c.sets==cur.sets) {
+          auto t=tile(p,c,new_period);
+          if(t.sets>cur.sets) {
+            cur=t; cur_period=new_period;
+            reward=10.0;
+          } else if(t.sets==cur.sets) {
+            reward=1.0;
+          }
+        }
+      } else if(op==1) {
+        // Try different clustering mode with same period
+        auto c=cluster(p,cur.sets,cur_period,deadline,(op%3),guidance);
+        if(c.sets==cur.sets) {
+          auto t=tile(p,c,cur_period);
+          if(t.sets>cur.sets) {
+            cur=t;
+            reward=5.0;
+          } else if(t.sets==cur.sets) {
+            reward=1.0;
+          }
+        }
+      } else {
+        // Small period shrink/expand
+        double new_period=cur_period*(1.0+(u01(rng)-0.5)*0.05);
+        new_period=std::max(new_period,1.0);
+        auto c=cluster(p,cur.sets,new_period,deadline,2,guidance);
+        if(c.sets==cur.sets) {
+          auto t=tile(p,c,new_period);
+          if(t.sets>cur.sets) {
+            cur=t; cur_period=new_period;
+            reward=5.0;
+          } else if(t.sets==cur.sets) {
+            reward=1.0;
+          }
+        }
+      }
+      if(cur.sets>best.sets) {
+        best=cur; best_period=cur_period;
+      }
+      bandit.update_reward(op,reward,ctx);
+    }
+  }
+
   return best;
 }
 }

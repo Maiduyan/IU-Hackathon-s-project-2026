@@ -94,17 +94,113 @@ def spearman(a: np.ndarray, b: np.ndarray) -> float:
 
 
 def metrics(priority: np.ndarray, logits: np.ndarray, y_rank: np.ndarray,
-            y_angle: np.ndarray) -> dict:
+            y_angle: np.ndarray, file_id: np.ndarray | None = None) -> dict:
     pred_top1 = np.argmax(logits, axis=1)
     top3 = np.argsort(-logits, axis=1)[:, :3]
     top3_hit = np.any(top3 == y_angle[:, None], axis=1)
-    return {
+    base = {
         "rank_mae": float(np.mean(np.abs(priority - y_rank))),
         "rank_spearman": spearman(priority, y_rank),
         "angle_top1": float(np.mean(pred_top1 == y_angle)),
         "angle_top3": float(np.mean(top3_hit)),
         "n": int(len(y_rank)),
     }
+    if file_id is None:
+        return base
+
+    # --- Metric theo file (không rò rỉ qua fold) ---
+    per_file_spearman: list[float] = []
+    pairwise_accs: list[float] = []
+    for fid in np.unique(file_id):
+        idx = np.where(file_id == fid)[0]
+        if len(idx) < 2:
+            continue
+        per_file_spearman.append(float(spearman(priority[idx], y_rank[idx])))
+        pairwise_accs.append(_pairwise_order_accuracy(priority[idx], y_rank[idx]))
+
+    # --- Angle macro-recall (trung bình recall trên mỗi bin có mẫu) ---
+    n_bins = int(logits.shape[1])
+    bin_recalls: list[float] = []
+    for b in range(n_bins):
+        gt_b = y_angle == b
+        if gt_b.sum() == 0:
+            continue
+        bin_recalls.append(float((pred_top1[gt_b] == b).mean()))
+    angle_macro_recall = float(np.mean(bin_recalls)) if bin_recalls else 0.0
+
+    # --- Top3 cân bằng theo bin (macro top3) ---
+    bin_top3: list[float] = []
+    for b in range(n_bins):
+        gt_b = y_angle == b
+        if gt_b.sum() == 0:
+            continue
+        bin_top3.append(float(np.any(top3[gt_b] == b, axis=1).mean()))
+    angle_top3_balanced = float(np.mean(bin_top3)) if bin_top3 else 0.0
+
+    base.update({
+        "spearman_per_file_mean": float(np.mean(per_file_spearman)) if per_file_spearman else 0.0,
+        "spearman_per_file_std": float(np.std(per_file_spearman)) if per_file_spearman else 0.0,
+        "pairwise_order_accuracy": float(np.mean(pairwise_accs)) if pairwise_accs else 0.0,
+        "angle_macro_recall": angle_macro_recall,
+        "angle_top3_balanced": angle_top3_balanced,
+    })
+    return base
+
+
+def _pairwise_order_accuracy(priority: np.ndarray, rank: np.ndarray) -> float:
+    """Tỷ lệ cặp mảnh trong cùng file mà thứ tự ưu tiên dự đoán khớp với thứ tự đặt thực tế.
+
+    rank cao hơn = đặt sớm hơn = priority dự đoán nên cao hơn. Bỏ qua cặp rank bằng nhau.
+    """
+    n = len(priority)
+    if n < 2:
+        return 0.0
+    prio_diff = priority[:, None] - priority[None, :]
+    rank_diff = rank[:, None] - rank[None, :]
+    mask = rank_diff != 0
+    match = (prio_diff > 0) == (rank_diff > 0)
+    iu = np.triu_indices(n, k=1)
+    mask2 = mask[iu]
+    match2 = match[iu]
+    if mask2.sum() == 0:
+        return 0.0
+    return float(match2[mask2].mean())
+
+
+def build_pairs(
+    files: np.ndarray,
+    ranks: np.ndarray,
+    max_per_file: int = 64,
+    seed: int = 0,
+) -> tuple[np.ndarray | None, np.ndarray | None]:
+    """Sinh cap (i, j) cung file voi rank[i] > rank[j] cho BPR loss."""
+    rng = np.random.default_rng(seed)
+    pi: list[int] = []
+    pj: list[int] = []
+    for fid in np.unique(files):
+        idx = np.where(files == fid)[0]
+        if len(idx) < 2:
+            continue
+        made = 0
+        attempts = 0
+        limit = max_per_file * 10
+        while made < max_per_file and attempts < limit:
+            attempts += 1
+            a = int(rng.integers(0, len(idx)))
+            b = int(rng.integers(0, len(idx)))
+            if a == b:
+                continue
+            ra, rb = float(ranks[idx[a]]), float(ranks[idx[b]])
+            if abs(ra - rb) < 1e-6:
+                continue
+            if ra < rb:
+                a, b = b, a
+            pi.append(int(idx[a]))
+            pj.append(int(idx[b]))
+            made += 1
+    if not pi:
+        return None, None
+    return np.asarray(pi, dtype=np.int64), np.asarray(pj, dtype=np.int64)
 
 
 def train_model(
@@ -123,6 +219,10 @@ def train_model(
     ce_weight: float = 1.0,
     wtr_angle: np.ndarray | None = None,
     wva_angle: np.ndarray | None = None,
+    file_tr: np.ndarray | None = None,
+    pair_weight: float = 0.0,
+    pair_i: np.ndarray | None = None,
+    pair_j: np.ndarray | None = None,
 ) -> tuple[WarmStartMLP, int, dict]:
     torch.manual_seed(seed)
     np.random.seed(seed)
@@ -139,6 +239,16 @@ def train_model(
     angle_weight_t = torch.from_numpy(
         (wtr if wtr_angle is None else wtr_angle).astype(np.float32)
     )
+    file_t = (
+        torch.from_numpy(file_tr.astype(np.int64)) if file_tr is not None else None
+    )
+    pair_i_t = (
+        torch.from_numpy(pair_i.astype(np.int64)) if pair_i is not None else None
+    )
+    pair_j_t = (
+        torch.from_numpy(pair_j.astype(np.int64)) if pair_j is not None else None
+    )
+    PAIR_BATCH = 2048
 
     Xva_t = None
     if Xva is not None:
@@ -181,6 +291,18 @@ def train_model(
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()
+
+        # --- BPR pairwise ranking loss tren cap (cung file, khac rank) ---
+        if pair_weight > 0.0 and pair_i_t is not None:
+            perm_p = torch.randperm(len(pair_i_t))
+            for ps in range(0, len(pair_i_t), PAIR_BATCH):
+                pb = perm_p[ps : ps + PAIR_BATCH]
+                hi = model(Xtr_t[pair_i_t[pb]])[:, 0]
+                lo = model(Xtr_t[pair_j_t[pb]])[:, 0]
+                loss_pair = nn.functional.softplus(-(hi - lo)).mean()
+                optimizer.zero_grad()
+                (pair_weight * loss_pair).backward()
+                optimizer.step()
         scheduler.step()
 
         if Xva_t is not None:
@@ -455,6 +577,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--mse-weight", type=float, default=1.0)
     parser.add_argument("--ce-weight", type=float, default=1.0)
     parser.add_argument(
+        "--pair-weight",
+        type=float,
+        default=0.0,
+        help="Trọng số BPR pairwise ranking loss (0 = tắt).",
+    )
+    parser.add_argument(
+        "--quality-alpha",
+        type=float,
+        default=1.0,
+        help="Số mũ quality-weight theo utilization (0 = tắt, cần row_util trong npz).",
+    )
+    parser.add_argument(
         "--header", type=Path, default=HERE / "neural_weights.hpp"
     )
     parser.add_argument(
@@ -488,6 +622,21 @@ def main(argv: list[str] | None = None) -> int:
         file_id[mask],
         angle_conf[mask],
     )
+    # --- Quality weight theo utilization cua file (Expert Iteration) ---
+    quality_note = "off"
+    if args.quality_alpha > 0.0 and "row_util" in data.files:
+        util_rows = np.asarray(data["row_util"], dtype=np.float32)[mask]
+        ref = float(np.median(util_rows))
+        if ref > 1e-9:
+            quality = np.clip(
+                (util_rows / ref) ** args.quality_alpha, 0.2, 1.5
+            ).astype(np.float32)
+            weight = weight * quality
+            quality_note = (
+                f"alpha={args.quality_alpha} ref={ref:.4f} "
+                f"range=[{quality.min():.2f},{quality.max():.2f}]"
+            )
+    print(f"quality weight: {quality_note}")
     # Nhãn góc đối xứng (residual lớn) đóng góp ít hơn, nhưng không bị bỏ hẳn.
     angle_weight = weight * np.clip(angle_conf, 0.2, 1.0)
     if len(X) < 20:
@@ -538,6 +687,11 @@ def main(argv: list[str] | None = None) -> int:
         scaler = Scaler.fit(X[train_idx])
         Xtr = scaler.transform(X[train_idx])
         Xva = scaler.transform(X[val_idx])
+        pair_i, pair_j = (
+            build_pairs(file_id[train_idx], y_rank[train_idx], seed=args.seed + fold)
+            if args.pair_weight > 0
+            else (None, None)
+        )
         model, best_epoch, info = train_model(
             Xtr,
             y_rank[train_idx],
@@ -553,12 +707,17 @@ def main(argv: list[str] | None = None) -> int:
             ce_weight=args.ce_weight,
             wtr_angle=angle_weight[train_idx],
             wva_angle=angle_weight[val_idx],
+            file_tr=file_id[train_idx],
+            pair_weight=args.pair_weight,
+            pair_i=pair_i,
+            pair_j=pair_j,
         )
         model.eval()
         with torch.no_grad():
             out = model(torch.from_numpy(Xva.astype(np.float32))).numpy()
         fold_result = metrics(
-            out[:, 0], out[:, 1:], y_rank[val_idx], y_angle[val_idx]
+            out[:, 0], out[:, 1:], y_rank[val_idx], y_angle[val_idx],
+            file_id[val_idx],
         )
         fold_result.update({"fold": fold, "epochs": best_epoch})
         fold_metrics.append(fold_result)
@@ -567,7 +726,16 @@ def main(argv: list[str] | None = None) -> int:
 
     mean_metrics = {
         key: float(np.mean([fold[key] for fold in fold_metrics]))
-        for key in ["rank_mae", "rank_spearman", "angle_top1", "angle_top3"]
+        for key in [
+            "rank_mae",
+            "rank_spearman",
+            "angle_top1",
+            "angle_top3",
+            "pairwise_order_accuracy",
+            "angle_macro_recall",
+            "angle_top3_balanced",
+        ]
+        if all(key in fold for fold in fold_metrics)
     }
     print(f"CV mean: {json.dumps(mean_metrics, ensure_ascii=False)}")
 
@@ -577,6 +745,9 @@ def main(argv: list[str] | None = None) -> int:
     epochs = int(round(float(np.median(best_epochs)))) if best_epochs else args.epochs
     epochs = max(20, min(args.epochs, int(epochs * 1.15) + 5))
     print(f"Train final trên toàn bộ dữ liệu: epochs={epochs}")
+    pair_i_all, pair_j_all = (
+        build_pairs(file_id, y_rank, seed=args.seed) if args.pair_weight > 0 else (None, None)
+    )
     model, _epoch, _info = train_model(
         X_all,
         y_rank,
@@ -591,11 +762,15 @@ def main(argv: list[str] | None = None) -> int:
         mse_weight=args.mse_weight,
         ce_weight=args.ce_weight,
         wtr_angle=angle_weight,
+        file_tr=file_id,
+        pair_weight=args.pair_weight,
+        pair_i=pair_i_all,
+        pair_j=pair_j_all,
     )
     model.eval()
     with torch.no_grad():
         out = model(torch.from_numpy(X_all.astype(np.float32))).numpy()
-    train_metrics = metrics(out[:, 0], out[:, 1:], y_rank, y_angle)
+    train_metrics = metrics(out[:, 0], out[:, 1:], y_rank, y_angle, file_id=file_id)
 
     params = model_to_arrays(model)
     np.savez_compressed(

@@ -1,14 +1,34 @@
 # Build output
 build/
+build_*/
 *.exe
 *.tmp
 output.json
 out/
 cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+*.ninja
+.ninja_deps
+.ninja_log
+compile_commands.json
+
+# Thư mục build biến thể (A/B header) — sinh lại bằng ml_pipeline/eval/build_variant.py
+build_variants/
+
+# Kết quả benchmark (sinh lại bằng tools/batch_runner.py)
+bench_*/
+benchmark.csv
+summary.json
+low_utilization_cases.csv
+failed_or_zero_cases.csv
 
 # Dữ liệu & kết quả sinh ra khi chạy (không commit)
 dataset/
 results/
+
+# File tạm của Word / Office
+~$*
 
 # Python
 __pycache__/

@@ -60,10 +60,24 @@ def find_teacher(explicit: Path | None) -> Path:
     )
 
 
+def _build_labeler_cmd(template: str, input_path: str, output_path: str, tl: float) -> list[str]:
+    """Thay {input}, {output}, {tl} vào mẫu lệnh rồi tách thành argv.
+
+    Chuẩn hóa '\\' -> '/' tránh shlex hỏng backslash tren Windows.
+    """
+    import shlex
+
+    filled = template.replace("{input}", input_path).replace(
+        "{output}", output_path
+    ).replace("{tl}", str(tl)).replace("\\", "/")
+    return shlex.split(filled)
+
+
 def process_file(job: dict) -> dict:
     input_path = Path(job["input"])
     output_path = Path(job["output"])
-    teacher = Path(job["teacher"])
+    labeler_cmd = job.get("labeler_cmd")
+    teacher = job.get("teacher")
 
     started = time.perf_counter()
     record: dict = {
@@ -74,40 +88,56 @@ def process_file(job: dict) -> dict:
         "valid": False,
         "runtime_s": 0.0,
         "rows": 0,
+        "n_sets": 0.0,
+        "n_ub": 0,
+        "util": 0.0,
     }
 
     try:
         if not (job["reuse"] and output_path.exists()):
             output_path.parent.mkdir(parents=True, exist_ok=True)
-            cmd = [
-                str(teacher),
-                "--input",
-                str(input_path),
-                "--output",
-                str(output_path),
-                "--time-limit",
-                str(job["time_limit"]),
-                "--fill-ratio",
-                str(job["fill_ratio"]),
-                "--max-instances",
-                str(job["max_instances"]),
-                "--angle-diversity",
-                str(job["angle_diversity"]),
-                "--seed",
-                str(job["seed"]),
-                "--quiet",
-            ]
+            if labeler_cmd:
+                cmd = _build_labeler_cmd(
+                    labeler_cmd, str(input_path), str(output_path), job["time_limit"]
+                )
+                timeout = float(job["time_limit"]) + 30.0
+                error_prefix = "labeler rc="
+            else:
+                if teacher is None:
+                    record["error"] = "job thiếu cả labeler_cmd và teacher"
+                    return record
+                cmd = [
+                    str(teacher),
+                    "--input",
+                    str(input_path),
+                    "--output",
+                    str(output_path),
+                    "--time-limit",
+                    str(job["time_limit"]),
+                    "--fill-ratio",
+                    str(job["fill_ratio"]),
+                    "--max-instances",
+                    str(job["max_instances"]),
+                    "--angle-diversity",
+                    str(job["angle_diversity"]),
+                    "--seed",
+                    str(job["seed"]),
+                    "--quiet",
+                ]
+                timeout = float(job["time_limit"]) + 20.0
+                error_prefix = "teacher rc="
+
             proc = subprocess.run(
                 cmd,
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
                 errors="replace",
-                timeout=job["time_limit"] + 20.0,
+                timeout=timeout,
             )
             if proc.returncode != 0:
                 record["error"] = (
-                    f"teacher rc={proc.returncode}: "
+                    f"{error_prefix}{proc.returncode}: "
                     f"{(proc.stderr or proc.stdout).strip()[:300]}"
                 )
                 return record
@@ -122,6 +152,15 @@ def process_file(job: dict) -> dict:
             record["error"] = "; ".join(errors[:3])
 
         X, y_rank, y_angle, weight, angle_conf = build_rows(problem, placements)
+
+        # Thong so chat luong nghiem de train quality-weighted loss.
+        set_area = problem.total_set_area()
+        pieces_per_set = sum(piece.quantity for piece in problem.pieces)
+        sheet_area = problem.L * problem.W
+        n_sets = len(placements) / max(1, pieces_per_set)
+        util = (n_sets * set_area / sheet_area) if sheet_area > 0 else 0.0
+        n_ub = int(sheet_area / set_area) if set_area > 0 else 0
+
         record.update(
             {
                 "ok": True,
@@ -132,10 +171,13 @@ def process_file(job: dict) -> dict:
                 "weight": weight,
                 "angle_conf": angle_conf,
                 "piece_ids": [piece.id for piece in problem.pieces],
+                "n_sets": float(n_sets),
+                "n_ub": n_ub,
+                "util": float(util),
             }
         )
     except subprocess.TimeoutExpired:
-        record["error"] = "teacher timeout"
+        record["error"] = "labeler timeout"
     except Exception as exc:  # pragma: no cover - lỗi dữ liệu hiếm
         record["error"] = f"{type(exc).__name__}: {exc}"
     finally:
@@ -151,6 +193,14 @@ def main(argv: list[str] | None = None) -> int:
         default=Path(r"D:\Train Model\ITHackathon\train"),
     )
     parser.add_argument("--teacher", type=Path, default=None)
+    parser.add_argument(
+        "--labeler-cmd",
+        type=str,
+        default=None,
+        help="Mẫu lệnh gọi packer bên ngoài (dùng cho Expert Iteration). "
+        "Các chỗ trống {input}, {output}, {tl} được thay thế. Ví dụ: "
+        '"D:/it-hackathon-2026/build/solver.exe --input {input} --output {output} --time-budget {tl}"',
+    )
     parser.add_argument("--limit", type=int, default=500)
     parser.add_argument("--offset", type=int, default=0)
     parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 4) // 2))
@@ -176,14 +226,17 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    teacher = find_teacher(args.teacher)
+    teacher = None
+    if args.labeler_cmd is None:
+        teacher = find_teacher(args.teacher)
+    labeler = args.labeler_cmd if args.labeler_cmd else str(teacher)
     files = sorted(args.train_dir.glob("set_*.json"))
     if not files:
         print(f"Không thấy file trong {args.train_dir}", file=sys.stderr)
         return 2
     files = files[args.offset : args.offset + args.limit]
     print(
-        f"Teacher: {teacher}\n"
+        f"Labeler: {labeler}\n"
         f"File: {len(files)} (offset={args.offset}) | workers={args.workers} "
         f"| time_limit={args.time_limit}s | fill_ratio={args.fill_ratio} "
         f"| angle_diversity={args.angle_diversity}"
@@ -193,7 +246,8 @@ def main(argv: list[str] | None = None) -> int:
         {
             "input": str(path),
             "output": str(args.cache_dir / (path.stem + ".json")),
-            "teacher": str(teacher),
+            "teacher": teacher,
+            "labeler_cmd": args.labeler_cmd,
             "time_limit": args.time_limit,
             "fill_ratio": args.fill_ratio,
             "max_instances": args.max_instances,
@@ -233,6 +287,9 @@ def main(argv: list[str] | None = None) -> int:
     file_rows = []
     file_names = []
     piece_ids_per_file = []
+    file_util = []
+    file_n = []
+    file_n_ub = []
 
     for file_id, record in enumerate(sorted(good, key=lambda r: r["file"])):
         X_parts.append(record["X"])
@@ -245,6 +302,9 @@ def main(argv: list[str] | None = None) -> int:
         file_rows.append(record["rows"])
         file_names.append(record["file"])
         piece_ids_per_file.append(record["piece_ids"])
+        file_util.append(record["util"])
+        file_n.append(record["n_sets"])
+        file_n_ub.append(record["n_ub"])
 
     X = np.concatenate(X_parts, axis=0).astype(np.float64)
     y_rank = np.concatenate(y_rank_parts).astype(np.float32)
@@ -253,6 +313,14 @@ def main(argv: list[str] | None = None) -> int:
     angle_conf = np.concatenate(conf_parts).astype(np.float32)
     file_id = np.concatenate(file_ids)
     type_index = np.concatenate(type_indices)
+
+    # Nhan rong theo tung dong de train_and_export dung duoc quality weight.
+    file_util_arr = np.asarray(file_util, dtype=np.float32)
+    file_n_arr = np.asarray(file_n, dtype=np.float32)
+    file_n_ub_arr = np.asarray(file_n_ub, dtype=np.int32)
+    row_util = np.repeat(file_util_arr, file_rows).astype(np.float32)
+    row_n = np.repeat(file_n_arr, file_rows).astype(np.float32)
+    row_n_ub = np.repeat(file_n_ub_arr, file_rows).astype(np.int32)
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(
@@ -266,6 +334,12 @@ def main(argv: list[str] | None = None) -> int:
         type_index=type_index,
         feature_names=np.asarray(FEATURE_NAMES),
         file_names=np.asarray(file_names),
+        file_util=file_util_arr,
+        file_n=file_n_arr,
+        file_n_ub=file_n_ub_arr,
+        row_util=row_util,
+        row_n=row_n,
+        row_n_ub=row_n_ub,
     )
 
     angle_hist = np.bincount(y_angle, minlength=ANGLE_BINS).tolist()
@@ -278,7 +352,7 @@ def main(argv: list[str] | None = None) -> int:
         "files": file_names,
         "file_rows": file_rows,
         "piece_ids_per_file": piece_ids_per_file,
-        "teacher": str(teacher),
+        "labeler": labeler,
         "time_limit": args.time_limit,
         "fill_ratio": args.fill_ratio,
         "max_instances": args.max_instances,
@@ -293,6 +367,15 @@ def main(argv: list[str] | None = None) -> int:
         "rank_mean": float(y_rank[weight > 0].mean()),
         "rank_std": float(y_rank[weight > 0].std()),
         "weight_coverage": float((weight > 0).mean()),
+        "util_mean": float(file_util_arr.mean()),
+        "util_median": float(np.median(file_util_arr)),
+        "util_p10": float(np.percentile(file_util_arr, 10)),
+        "n_mean": float(file_n_arr.mean()),
+        "n_ub_mean": float(file_n_ub_arr.mean()),
+        "n_over_ub": float(np.mean(file_n_arr / np.maximum(1, file_n_ub_arr))),
+        "file_util": [float(v) for v in file_util_arr],
+        "file_n": [float(v) for v in file_n_arr],
+        "file_n_ub": [int(v) for v in file_n_ub_arr],
         "failures": [
             {"file": record["file"], "error": record["error"]}
             for record in records
@@ -313,6 +396,8 @@ def main(argv: list[str] | None = None) -> int:
         f"wall: {wall:.1f}s, avg/file: {meta['avg_file_seconds']:.2f}s",
         f"placed_total: {meta['placed_total']}",
         f"weight coverage: {meta['weight_coverage']:.3f}",
+        f"util mean/median/p10: {meta['util_mean']*100:.2f}% / {meta['util_median']*100:.2f}% / {meta['util_p10']*100:.2f}%",
+        f"n mean / n_ub mean: {meta['n_mean']:.2f} / {meta['n_ub_mean']:.2f} (n/n_ub={meta['n_over_ub']:.3f})",
         f"y_rank mean/std: {meta['rank_mean']:.3f} / {meta['rank_std']:.3f}",
         f"angle hist: {angle_hist}",
         "",
