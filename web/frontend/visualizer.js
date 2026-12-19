@@ -29,7 +29,7 @@ const SET_PALETTE = [
 
 const I18N = {
   vi: {
-    brandSub: "Tứ anh Tài",
+    brandSub: "4aTai",
     runSolver: "▶ Chạy Solver",
     rulesBtn: "Quy tắc",
     controlsBtn: "Thao tác",
@@ -87,7 +87,7 @@ const I18N = {
     emptyPieces: "Chưa có mảnh",
   },
   en: {
-    brandSub: "Tứ anh Tài",
+    brandSub: "4aTai",
     runSolver: "▶ Run Solver",
     rulesBtn: "Rules",
     controlsBtn: "Controls",
